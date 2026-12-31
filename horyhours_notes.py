@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QScrollArea,
+    QSlider,
     QStackedLayout,
     QTextEdit,
     QToolButton,
@@ -61,7 +62,7 @@ from PyQt6.QtWidgets import (
 
 
 APP_NAME = "HoryNotes"
-APP_VERSION = "0.3"
+APP_VERSION = "0.4"
 ORGANIZATION = "HoryHours"  # Keep existing QSettings data under its original vendor name.
 SETTINGS_APP_NAME = "HoryHours Notes"
 APP_ICON_PATH = os.path.join(
@@ -73,10 +74,12 @@ PANEL_SIZE = QSize(280, 260)
 PANEL_MIN_SIZE = QSize(220, 180)
 TASKS_VIEW_SIZE = QSize(430, 530)
 HISTORY_VIEW_SIZE = QSize(360, 500)
+HN_VIEW_SIZE = QSize(420, 480)
 PANEL_SIZE_SETTING = "expandedSize"
 MATCH_HISTORY_SETTING = "matchHistory"
 HN_SESSION_SETTING = "hnSession"
-HN_ACTION_MERGE_WINDOW = 2.0
+HN_DOCUMENT_FORMAT = "horynotes.hn"
+HN_DOCUMENT_VERSION = 2
 
 # Based on the current task table for The Skeld. Among Us has common, short,
 # and long tasks; it does not have an official "medium" category.
@@ -260,40 +263,64 @@ def _format_elapsed(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
-def _hn_quote(text: str) -> str:
-    escaped = (
-        text.replace("\\", "\\\\")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-        .replace("\t", "\\t")
-        .replace('"', '\\"')
-    )
-    return f'"{escaped}"'
+def _render_hn_document(
+    frames: list[dict], started_at: Optional[datetime], saved_at: str, final_text: str
+) -> str:
+    clean_frames = [
+        {"t": round(max(0.0, float(frame.get("t", 0.0))), 3), "text": str(frame.get("text", ""))}
+        for frame in frames
+        if isinstance(frame, dict)
+    ]
+    if not clean_frames:
+        clean_frames = [{"t": 0.0, "text": final_text}]
+    duration = clean_frames[-1]["t"]
+    document = {
+        "format": HN_DOCUMENT_FORMAT,
+        "version": HN_DOCUMENT_VERSION,
+        "startedAt": started_at.isoformat() if started_at is not None else "",
+        "savedAt": saved_at,
+        "duration": duration,
+        "finalText": final_text,
+        "frames": clean_frames,
+    }
+    return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
 
-def _render_hn_log(actions: list[dict], saved_at: str, final_text: str) -> str:
-    lines = ["HoryNotes — registro .hn", f"Data: {saved_at}"]
-    if actions:
-        duration = max(float(action.get("elapsed", 0.0)) for action in actions)
-        lines.append(f"Duração: {_format_elapsed(duration)}")
-    lines.append("")
-    if actions:
-        for action in actions:
-            stamp = _format_elapsed(float(action.get("elapsed", 0.0)))
-            kind = action.get("kind")
-            if kind == "insert":
-                lines.append(f"[{stamp}] escreveu {_hn_quote(str(action.get('text', '')))}")
-            elif kind == "delete":
-                lines.append(f"[{stamp}] apagou {_hn_quote(str(action.get('text', '')))}")
-            elif kind == "replace":
-                lines.append(
-                    f"[{stamp}] substituiu {_hn_quote(str(action.get('old', '')))}"
-                    f" por {_hn_quote(str(action.get('new', '')))}"
-                )
-    else:
-        lines.append("Nenhuma edição registrada nesta sessão.")
-    lines.extend(["", "--- texto final ---", final_text])
-    return "\n".join(lines) + "\n"
+def _parse_hn_document(content: str) -> Optional[dict]:
+    try:
+        document = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(document, dict) or document.get("format") != HN_DOCUMENT_FORMAT:
+        return None
+    raw_frames = document.get("frames")
+    if not isinstance(raw_frames, list):
+        return None
+    frames: list[dict] = []
+    for raw in raw_frames:
+        if not isinstance(raw, dict):
+            continue
+        text = raw.get("text")
+        if not isinstance(text, str):
+            continue
+        try:
+            timestamp = max(0.0, float(raw.get("t", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        frames.append({"t": timestamp, "text": text})
+    if not frames:
+        return None
+    frames.sort(key=lambda frame: frame["t"])
+    try:
+        duration = max(0.0, float(document.get("duration", frames[-1]["t"])))
+    except (TypeError, ValueError):
+        duration = frames[-1]["t"]
+    return {
+        "frames": frames,
+        "duration": max(duration, frames[-1]["t"]),
+        "savedAt": str(document.get("savedAt", "")),
+        "finalText": str(document.get("finalText", frames[-1]["text"])),
+    }
 
 
 class GlobalShortcutListener(QObject):
@@ -940,10 +967,12 @@ class MatchHistoryPanel(QWidget):
         parent: QWidget,
         entries: list[dict[str, str]],
         remove_entry: Callable[[int], None],
+        view_entry: Callable[[dict], None],
     ) -> None:
         super().__init__(parent)
         self._entries = list(entries)
         self._remove_entry = remove_entry
+        self._view_entry = view_entry
         self.setObjectName("history-view")
 
         outer = QVBoxLayout(self)
@@ -1042,6 +1071,16 @@ class MatchHistoryPanel(QWidget):
                         saved_entry, saved_index
                     )
                 )
+                if entry.get("hn"):
+                    view_hn = QToolButton(card)
+                    view_hn.setObjectName("history-view-hn-button")
+                    view_hn.setText("Ver .hn")
+                    view_hn.setToolTip("Visualizar o registro .hn desta partida")
+                    view_hn.setAccessibleName("Visualizar registro .hn desta partida")
+                    view_hn.clicked.connect(
+                        lambda checked=False, saved_entry=entry: self._view_entry(saved_entry)
+                    )
+                    actions.addWidget(view_hn)
                 actions.addWidget(export)
                 if entry.get("hn"):
                     export_hn = QToolButton(card)
@@ -1150,6 +1189,217 @@ class MatchHistoryPanel(QWidget):
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
 
+class HnViewerPanel(QWidget):
+    """Playback viewer for the unified .hn timeline format."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("hn-viewer")
+        self._frames: list[dict] = []
+        self._duration = 0.0
+        self._playhead = 0.0
+        self._playing = False
+        self._legacy = False
+        self._current_text: Optional[str] = None
+        self._updating_progress = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setSpacing(8)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(2, 0, 2, 0)
+        header.setSpacing(8)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(1)
+        title = QLabel("Registro .hn", self)
+        title.setObjectName("hn-title")
+        title.setFont(_ui_font(14, QFont.Weight.DemiBold))
+        self.hn_subtitle = QLabel(self)
+        self.hn_subtitle.setObjectName("hn-subtitle")
+        title_box.addWidget(title)
+        title_box.addWidget(self.hn_subtitle)
+        header.addLayout(title_box)
+        header.addStretch(1)
+        outer.addLayout(header)
+
+        controls = QHBoxLayout()
+        controls.setContentsMargins(0, 0, 0, 0)
+        controls.setSpacing(6)
+        self.play_button = QToolButton(self)
+        self.play_button.setObjectName("hn-play-button")
+        self.play_button.setText("▶")
+        self.play_button.setToolTip("Reproduzir")
+        self.play_button.setAccessibleName("Reproduzir registro .hn")
+        self.play_button.clicked.connect(self._toggle_play)
+        controls.addWidget(self.play_button)
+
+        self.speed_selector = QComboBox(self)
+        self.speed_selector.setObjectName("hn-speed-selector")
+        self.speed_selector.setToolTip("Velocidade da reprodução")
+        self.speed_selector.setAccessibleName("Velocidade da reprodução")
+        for label, speed in (
+            ("0.25×", 0.25),
+            ("0.5×", 0.5),
+            ("1×", 1.0),
+            ("2×", 2.0),
+            ("4×", 4.0),
+            ("8×", 8.0),
+            ("16×", 16.0),
+        ):
+            self.speed_selector.addItem(label, speed)
+        self.speed_selector.setCurrentIndex(2)
+        controls.addWidget(self.speed_selector)
+
+        self.progress = QSlider(Qt.Orientation.Horizontal, self)
+        self.progress.setObjectName("hn-progress")
+        self.progress.setRange(0, 1000)
+        self.progress.setValue(0)
+        self.progress.setToolTip("Posição do registro")
+        self.progress.setAccessibleName("Posição do registro .hn")
+        self.progress.valueChanged.connect(self._seek_from_slider)
+        controls.addWidget(self.progress, 1)
+
+        self.time_label = QLabel("00:00:00 / 00:00:00", self)
+        self.time_label.setObjectName("hn-time")
+        controls.addWidget(self.time_label)
+        outer.addLayout(controls)
+
+        self.text = QTextEdit(self)
+        self.text.setObjectName("hn-text")
+        self.text.setReadOnly(True)
+        self.text.setAcceptRichText(False)
+        self.text.setFont(_ui_font(12))
+        outer.addWidget(self.text, 1)
+
+    def load(self, content: str, title: str = "") -> None:
+        self._timer.stop()
+        self._playing = False
+        self.play_button.setText("▶")
+        self.play_button.setToolTip("Reproduzir")
+        parsed = _parse_hn_document(content)
+        if parsed is None:
+            self._legacy = True
+            self._frames = []
+            self._duration = 0.0
+            self._playhead = 0.0
+            self._current_text = content
+            self.hn_subtitle.setText(title or "Formato antigo")
+            self.text.setPlainText(content)
+            self._set_controls_enabled(False)
+            self._update_progress()
+            return
+        self._legacy = False
+        self._frames = parsed["frames"]
+        self._duration = float(parsed["duration"])
+        self._playhead = self._duration
+        self._current_text = None
+        subtitle = title or parsed.get("savedAt") or ""
+        if subtitle:
+            subtitle = f"{subtitle} • {_format_elapsed(self._duration)}"
+        else:
+            subtitle = f"Duração {_format_elapsed(self._duration)}"
+        self.hn_subtitle.setText(subtitle)
+        playable = self._duration > 0.0
+        self.play_button.setEnabled(playable)
+        self.speed_selector.setEnabled(playable)
+        self.progress.setEnabled(playable)
+        self._apply_frame()
+        self._update_progress()
+
+    def stop(self) -> None:
+        self._timer.stop()
+        self._playing = False
+        self.play_button.setText("▶")
+        self.play_button.setToolTip("Reproduzir")
+
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        self.play_button.setEnabled(enabled)
+        self.speed_selector.setEnabled(enabled)
+        self.progress.setEnabled(enabled)
+
+    def _speed(self) -> float:
+        value = self.speed_selector.currentData()
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return 1.0
+
+    def _toggle_play(self) -> None:
+        if self._legacy or self._duration <= 0.0:
+            return
+        if self._playing:
+            self._timer.stop()
+            self._playing = False
+            self.play_button.setText("▶")
+            self.play_button.setToolTip("Reproduzir")
+            return
+        if self._playhead >= self._duration:
+            self._playhead = 0.0
+            self._apply_frame()
+        self._playing = True
+        self.play_button.setText("⏸")
+        self.play_button.setToolTip("Pausar")
+        self._timer.start()
+
+    def _tick(self) -> None:
+        if not self._playing:
+            return
+        self._playhead += (self._timer.interval() / 1000.0) * self._speed()
+        if self._playhead >= self._duration:
+            self._playhead = self._duration
+            self._playing = False
+            self._timer.stop()
+            self.play_button.setText("▶")
+            self.play_button.setToolTip("Reproduzir")
+        self._apply_frame()
+        self._update_progress()
+
+    def _apply_frame(self) -> None:
+        if not self._frames:
+            return
+        frame_text = self._frames[0]["text"]
+        for frame in self._frames:
+            if frame["t"] <= self._playhead + 1e-9:
+                frame_text = frame["text"]
+            else:
+                break
+        if frame_text == self._current_text:
+            return
+        self._current_text = frame_text
+        scrollbar = self.text.verticalScrollBar()
+        at_bottom = scrollbar.value() >= scrollbar.maximum() - 2
+        previous_scroll = scrollbar.value()
+        self.text.setPlainText(frame_text)
+        if at_bottom:
+            scrollbar.setValue(scrollbar.maximum())
+        else:
+            scrollbar.setValue(min(previous_scroll, scrollbar.maximum()))
+
+    def _update_progress(self) -> None:
+        self._updating_progress = True
+        if self._duration > 0.0:
+            self.progress.setValue(int(round(self._playhead / self._duration * 1000)))
+        else:
+            self.progress.setValue(0)
+        self._updating_progress = False
+        self.time_label.setText(
+            f"{_format_elapsed(self._playhead)} / {_format_elapsed(self._duration)}"
+        )
+
+    def _seek_from_slider(self, value: int) -> None:
+        if self._updating_progress or self._legacy or self._duration <= 0.0:
+            return
+        self._playhead = self._duration * (value / 1000.0)
+        self._apply_frame()
+        self.time_label.setText(
+            f"{_format_elapsed(self._playhead)} / {_format_elapsed(self._duration)}"
+        )
+
+
 class FloatingNote(QWidget):
     def __init__(self) -> None:
         super().__init__()
@@ -1167,9 +1417,8 @@ class FloatingNote(QWidget):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(280)
         self._save_timer.timeout.connect(self._save_note)
-        self._hn_actions: list[dict] = []
+        self._hn_frames: list[dict] = []
         self._hn_started_at: Optional[datetime] = None
-        self._hn_last_event_at: Optional[datetime] = None
         self._hn_shadow = ""
         self._hn_suspended = True
         self._overlay_refresher: Optional[Callable[[], None]] = None
@@ -1305,8 +1554,11 @@ class FloatingNote(QWidget):
         history_action.triggered.connect(self._show_history)
         tasks_action = QAction("Tarefas da The Skeld", overflow_menu)
         tasks_action.triggered.connect(self._show_skeld_tasks)
+        open_hn_action = QAction("Abrir .hn...", overflow_menu)
+        open_hn_action.triggered.connect(self._open_hn_file)
         overflow_menu.addAction(history_action)
         overflow_menu.addAction(tasks_action)
+        overflow_menu.addAction(open_hn_action)
         overflow.setMenu(overflow_menu)
         overflow.setVisible(False)
         self.overflow_button = overflow
@@ -1344,10 +1596,16 @@ class FloatingNote(QWidget):
         self.tasks_panel.setVisible(False)
         outer.addWidget(self.tasks_panel, 1)
         self.history_panel = MatchHistoryPanel(
-            panel, self._load_history(), self._remove_history_entry
+            panel,
+            self._load_history(),
+            self._remove_history_entry,
+            self._open_history_hn,
         )
         self.history_panel.setVisible(False)
         outer.addWidget(self.history_panel, 1)
+        self.hn_panel = HnViewerPanel(panel)
+        self.hn_panel.setVisible(False)
+        outer.addWidget(self.hn_panel, 1)
         self.resize_handle = ResizeHandle(self, panel)
         return panel
 
@@ -1413,6 +1671,8 @@ class FloatingNote(QWidget):
             self.history_panel.set_entries(self._load_history())
         if self._active_view == view:
             return
+        if self._active_view == "hn":
+            self.hn_panel.stop()
         self._active_view = view
         self._apply_view_visibility()
         if view == "notes":
@@ -1426,11 +1686,23 @@ class FloatingNote(QWidget):
             self.editor.setFocus()
         self._refresh_overlay()
 
+    def _show_hn(self, content: str, title: str = "") -> None:
+        if self._animating:
+            return
+        self.hn_panel.load(content, title)
+        if self._active_view == "hn":
+            return
+        self._active_view = "hn"
+        self._apply_view_visibility()
+        self._resize_for_view(HN_VIEW_SIZE)
+        self._refresh_overlay()
+
     def _apply_view_visibility(self) -> None:
         notes = self._active_view == "notes"
         self.editor.setVisible(notes)
         self.tasks_panel.setVisible(self._active_view == "tasks")
         self.history_panel.setVisible(self._active_view == "history")
+        self.hn_panel.setVisible(self._active_view == "hn")
         if hasattr(self, "resize_handle"):
             self.resize_handle.setVisible(notes)
         if hasattr(self, "close_button"):
@@ -1516,7 +1788,8 @@ class FloatingNote(QWidget):
         return entries
 
     def _complete_match(self) -> None:
-        note = self.editor.toPlainText().strip()
+        raw_note = self.editor.toPlainText()
+        note = raw_note.strip()
         if not note:
             self._show_done_feedback("—", "Nada para arquivar")
             return
@@ -1527,16 +1800,17 @@ class FloatingNote(QWidget):
             {
                 "note": note,
                 "savedAt": saved_at,
-                "hn": _render_hn_log(self._hn_actions, saved_at, note),
+                "hn": _render_hn_document(
+                    self._hn_frames, self._hn_started_at, saved_at, raw_note
+                ),
             },
         )
         self.settings.setValue(MATCH_HISTORY_SETTING, entries)
         self._hn_suspended = True
         self.editor.clear()
         self._hn_suspended = False
-        self._hn_actions = []
+        self._hn_frames = []
         self._hn_started_at = None
-        self._hn_last_event_at = None
         self._hn_shadow = ""
         self._save_note()
         self.settings.sync()
@@ -1559,6 +1833,26 @@ class FloatingNote(QWidget):
 
     def _show_history(self) -> None:
         self._switch_view("history")
+
+    def _open_history_hn(self, entry: dict) -> None:
+        self._show_hn(str(entry.get("hn", "")), str(entry.get("savedAt", "")))
+
+    def _open_hn_file(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            self,
+            "Abrir registro .hn",
+            "",
+            "Registro HoryNotes (*.hn);;Todos os arquivos (*)",
+        )
+        if not filename:
+            return
+        try:
+            with open(filename, "r", encoding="utf-8") as exported:
+                content = exported.read()
+        except OSError as error:
+            QMessageBox.warning(self, "Não foi possível abrir", str(error))
+            return
+        self._show_hn(content, os.path.basename(filename))
 
     def _remove_history_entry(self, index: int) -> None:
         entries = self._load_history()
@@ -1589,12 +1883,12 @@ class FloatingNote(QWidget):
 
     def _save_note(self) -> None:
         self.settings.setValue("note", self.editor.toPlainText())
-        if self._hn_started_at is not None and self._hn_actions:
+        if self._hn_started_at is not None and self._hn_frames:
             self.settings.setValue(
                 HN_SESSION_SETTING,
                 {
                     "startedAt": self._hn_started_at.isoformat(),
-                    "actions": self._hn_actions,
+                    "frames": self._hn_frames,
                 },
             )
         else:
@@ -1613,91 +1907,44 @@ class FloatingNote(QWidget):
         if not isinstance(stored, dict):
             return
         started_at = stored.get("startedAt")
-        raw_actions = stored.get("actions")
-        if not isinstance(started_at, str) or not isinstance(raw_actions, list):
+        raw_frames = stored.get("frames")
+        if not isinstance(started_at, str) or not isinstance(raw_frames, list):
             return
         try:
             parsed_start = datetime.fromisoformat(started_at)
         except ValueError:
             return
-        actions: list[dict] = []
-        for raw in raw_actions:
+        frames: list[dict] = []
+        for raw in raw_frames:
             if not isinstance(raw, dict):
                 continue
-            kind = raw.get("kind")
-            if kind not in {"insert", "delete", "replace"}:
+            text = raw.get("text")
+            if not isinstance(text, str):
                 continue
             try:
-                elapsed = float(raw.get("elapsed", 0.0))
+                timestamp = max(0.0, float(raw.get("t", 0.0)))
             except (TypeError, ValueError):
                 continue
-            action = {"elapsed": elapsed, "kind": kind}
-            if kind == "replace":
-                action["old"] = str(raw.get("old", ""))
-                action["new"] = str(raw.get("new", ""))
-            else:
-                action["text"] = str(raw.get("text", ""))
-                try:
-                    action["pos"] = int(raw.get("pos", 0))
-                except (TypeError, ValueError):
-                    action["pos"] = 0
-            actions.append(action)
-        if actions:
+            frames.append({"t": timestamp, "text": text})
+        if frames:
             self._hn_started_at = parsed_start
-            self._hn_actions = actions
+            self._hn_frames = frames
 
     def _record_hn_change(self, position: int, chars_removed: int, chars_added: int) -> None:
+        del position, chars_removed, chars_added
         if self._hn_suspended:
             return
+        previous_text = self._hn_shadow
         new_text = self.editor.toPlainText()
-        removed_text = (
-            self._hn_shadow[position:position + chars_removed] if chars_removed else ""
-        )
-        added_text = new_text[position:position + chars_added] if chars_added else ""
         self._hn_shadow = new_text
-        if not removed_text and not added_text:
+        if new_text == previous_text:
             return
         now = datetime.now()
         if self._hn_started_at is None:
             self._hn_started_at = now
-        elapsed = max(0.0, (now - self._hn_started_at).total_seconds())
-        last = self._hn_actions[-1] if self._hn_actions else None
-        recent = (
-            self._hn_last_event_at is not None
-            and (now - self._hn_last_event_at).total_seconds() <= HN_ACTION_MERGE_WINDOW
-        )
-        can_merge = recent and last is not None
-        if removed_text and added_text:
-            self._hn_actions.append(
-                {"elapsed": elapsed, "kind": "replace", "old": removed_text, "new": added_text}
-            )
-        elif added_text:
-            if (
-                can_merge
-                and last.get("kind") == "insert"
-                and position == int(last.get("pos", -1)) + len(str(last.get("text", "")))
-            ):
-                last["text"] = str(last["text"]) + added_text
-            else:
-                self._hn_actions.append(
-                    {"elapsed": elapsed, "kind": "insert", "text": added_text, "pos": position}
-                )
-        else:
-            if can_merge and last.get("kind") == "delete":
-                if position < int(last.get("pos", -1)):
-                    last["text"] = removed_text + str(last["text"])
-                    last["pos"] = position
-                elif position == int(last.get("pos", -1)):
-                    last["text"] = str(last["text"]) + removed_text
-                else:
-                    self._hn_actions.append(
-                        {"elapsed": elapsed, "kind": "delete", "text": removed_text, "pos": position}
-                    )
-            else:
-                self._hn_actions.append(
-                    {"elapsed": elapsed, "kind": "delete", "text": removed_text, "pos": position}
-                )
-        self._hn_last_event_at = now
+            self._hn_frames.append({"t": 0.0, "text": previous_text})
+        elapsed = max(0.001, (now - self._hn_started_at).total_seconds())
+        self._hn_frames.append({"t": elapsed, "text": new_text})
 
     def _size_limited_to_screen(self, size: QSize) -> QSize:
         area = self._screen_area()
@@ -1851,6 +2098,7 @@ class FloatingNote(QWidget):
     def _finish_collapse(self) -> None:
         self.stack.setCurrentWidget(self.bubble)
         self._is_expanded = False
+        self.hn_panel.stop()
         self._active_view = "notes"
         self._apply_view_visibility()
         self._last_panel_size = QSize(self._note_size)
@@ -1987,8 +2235,87 @@ QToolButton#history-close-button:focus {
     border-color: #C4BBAA;
 }
 
-QWidget#tasks-view, QWidget#history-view {
+QWidget#tasks-view, QWidget#history-view, QWidget#hn-viewer {
     background: transparent;
+}
+
+QLabel#hn-title {
+    color: #E9E3D7;
+}
+
+QLabel#hn-subtitle, QLabel#hn-time {
+    color: #B8B09F;
+}
+
+QToolButton#hn-play-button {
+    color: #E9E3D7;
+    background: #3B392F;
+    border: 1px solid #514D43;
+    border-radius: 8px;
+    font-size: 12px;
+    min-width: 28px;
+    min-height: 26px;
+    padding: 0 6px;
+}
+
+QToolButton#hn-play-button:hover {
+    background: #514D43;
+    border-color: #C4BBAA;
+}
+
+QToolButton#hn-play-button:pressed {
+    background: #1B1913;
+}
+
+QToolButton#hn-play-button:disabled {
+    color: #717766;
+    background: #2D3028;
+    border-color: #3B392F;
+}
+
+QComboBox#hn-speed-selector {
+    color: #E9E3D7;
+    background: #242118;
+    border: 1px solid #5C574C;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 600;
+    min-width: 56px;
+    min-height: 26px;
+    padding: 2px 20px 2px 8px;
+}
+
+QComboBox#hn-speed-selector:hover, QComboBox#hn-speed-selector:focus {
+    border-color: #C4BBAA;
+}
+
+QComboBox#hn-speed-selector::drop-down {
+    border: none;
+    width: 16px;
+}
+
+QSlider#hn-progress::groove:horizontal {
+    height: 4px;
+    background: #3B392F;
+    border-radius: 2px;
+}
+
+QSlider#hn-progress::handle:horizontal {
+    background: #A99A7A;
+    width: 12px;
+    margin: -4px 0;
+    border-radius: 6px;
+}
+
+QTextEdit#hn-text {
+    color: #E9E3D7;
+    background: #14120B;
+    border: 1px solid #514D43;
+    border-radius: 14px;
+    padding: 9px 10px;
+    selection-background-color: #514D43;
+    selection-color: #E9E3D7;
+    font-size: 13px;
 }
 
 QFrame#task-view-switcher {
@@ -2091,7 +2418,7 @@ QToolButton#history-close-button {
 }
 
 QToolButton#history-export-all-button, QToolButton#history-export-button,
-QToolButton#history-export-hn-button {
+QToolButton#history-export-hn-button, QToolButton#history-view-hn-button {
     color: #E9E3D7;
     background: #3B392F;
     border: 1px solid #514D43;
@@ -2117,7 +2444,7 @@ QToolButton#history-export-all-button {
 }
 
 QToolButton#history-export-all-button:hover, QToolButton#history-export-button:hover,
-QToolButton#history-export-hn-button:hover {
+QToolButton#history-export-hn-button:hover, QToolButton#history-view-hn-button:hover {
     background: #514D43;
     border-color: #C4BBAA;
 }
@@ -2129,7 +2456,7 @@ QToolButton#history-remove-button:hover {
 }
 
 QToolButton#history-export-all-button:pressed, QToolButton#history-export-button:pressed,
-QToolButton#history-export-hn-button:pressed {
+QToolButton#history-export-hn-button:pressed, QToolButton#history-view-hn-button:pressed {
     background: #1B1913;
 }
 

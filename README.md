@@ -1,6 +1,6 @@
 # HoryNotes
 
-Versão atual: `0.3`.
+Versão atual: `0.4`.
 
 ![HoryNotes](assets/HoryNotes-Lockup.svg)
 
@@ -80,7 +80,9 @@ run.bat
 ```
 
 O `.hn` é texto UTF-8 sem dependência de plataforma: os exports usam `LF` no
-Linux e `CRLF` no Windows, então abrem direto no editor de texto de cada sistema.
+Linux e `CRLF` no Windows. O formato é um JSON com uma linha do tempo de
+quadros (`format: "horynotes.hn"`, `version: 2`), guardando o texto completo em
+cada momento para reprodução com velocidade controlável no visualizador interno.
 
 ## Controles
 
@@ -90,8 +92,12 @@ Linux e `CRLF` no Windows, então abrem direto no editor de texto de cada sistem
 - use `Concluído` ao lado de HoryNotes para arquivar a nota da partida e começar
   outra; ele só fica disponível com texto no editor;
 - use `◷` para consultar as notas arquivadas sem limite, exportar cada uma como
-  `.txt` ou `.hn` (registro em tempo real do que foi digitado e apagado) ou todas
-  em um arquivo `.zip`; o histórico abre dentro da mesma janela;
+  `.txt` ou `.hn` (linha do tempo do texto) ou todas em um arquivo `.zip`; o
+  histórico abre dentro da mesma janela;
+- use `Ver .hn` no histórico para abrir o visualizador interno: ▶/⏸, velocidade
+  de `0.25×` a `16×` e barra de progresso para avançar/voltar a qualquer momento;
+- use `⋯ → Abrir .hn...` para visualizar um arquivo `.hn` exportado; arquivos no
+  formato antigo abrem como texto somente leitura;
 - use `☷` para consultar as tarefas dentro da mesma janela; o seletor no topo
   abre sempre em The Skeld e também inclui MIRA HQ, Polus, The Airship e The
   Fungle;

@@ -33,6 +33,15 @@ Stable releases carry no channel suffix; pre-release builds use `-alpha` or `-be
 
 </details>
 
+## 0.4 · 31/12/2026
+
+Unified `.hn` timeline format with an in-app playback viewer and speed control. This version was made for Desktop as a stable release on 31/12/2026 (0.4).
+
+- Changed the `.hn` format to a unified JSON timeline (`format: "horynotes.hn"`, `version: 2`) storing full text snapshots with timestamps instead of `escreveu`/`apagou` action lines.
+- Added the in-window `Ver .hn` viewer with play/pause, speed from `0.25×` to `16×` and a progress slider; it starts on the final text and replays from the beginning on play.
+- Added `⋯ → Abrir .hn...` to view external `.hn` files; legacy `.hn` files open as read-only text.
+- Registered the Desktop application version as `0.4`.
+
 ## 0.3 · 31/12/2026
 
 Tasks and history open inside the same window, immediate pointer-hover focus on Hyprland, and a more robust Windows installer. This version was made for Desktop as a stable release on 31/12/2026 (0.3).
