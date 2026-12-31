@@ -4,12 +4,14 @@ Versão atual: `0.1.4-beta`.
 
 ![HoryNotes](assets/HoryNotes-Lockup.svg)
 
-Uma nota rápida Linux em formato de bolinha com o símbolo `✦`. Ela solicita
-ficar no topo quando o compositor permitir, abre um editor compacto em tons
-escuros suaves ao clicar, anima a expansão/encolhimento e salva o texto
+Uma nota rápida para Linux e Windows em formato de bolinha com o símbolo `✦`.
+Ela solicita ficar no topo quando o compositor permitir, abre um editor compacto
+em tons escuros suaves ao clicar, anima a expansão/encolhimento e salva o texto
 localmente.
 
 ## Rodar
+
+No Linux:
 
 ```bash
 ./run.sh
@@ -22,6 +24,12 @@ python3 horyhours_notes.py
 ```
 
 O app pode ser encerrado normalmente com `Ctrl+C` quando iniciado por `./run.sh`.
+
+No Windows, use `run.bat` (Prompt de Comando ou duplo clique) ou direto:
+
+```bat
+py -3 horyhours_notes.py
+```
 
 Em sessões Wayland com XWayland disponível, o app usa XWayland automaticamente
 para que o modo sempre no topo, o arraste da bolinha e o atalho global possam
@@ -39,6 +47,17 @@ python3 -m venv .venv
 .venv/bin/python horyhours_notes.py
 ```
 
+No Windows:
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+run.bat
+```
+
+O `.hn` é texto UTF-8 sem dependência de plataforma: os exports usam `LF` no
+Linux e `CRLF` no Windows, então abrem direto no editor de texto de cada sistema.
+
 ## Controles
 
 - arraste a bolinha `✦` para reposicionar; o anel verde indica uma partida com
@@ -46,8 +65,9 @@ python3 -m venv .venv
 - clique na bolinha para abrir;
 - use `Concluído` ao lado de HoryNotes para arquivar a nota da partida e começar
   outra; ele só fica disponível com texto no editor;
-- use `◷` para consultar até 1024 notas arquivadas, exportar uma como `.txt` ou
-  todas em um arquivo `.zip`;
+- use `◷` para consultar as notas arquivadas sem limite, exportar cada uma como
+  `.txt` ou `.hn` (registro em tempo real do que foi digitado e apagado) ou todas
+  em um arquivo `.zip`;
 - use `☷` para consultar as tarefas; o seletor no topo abre sempre em The Skeld
   e também inclui MIRA HQ, Polus, The Airship e The Fungle;
 - no The Skeld, alterne entre categoria e sala; em painéis estreitos, Histórico
@@ -55,8 +75,8 @@ python3 -m venv .venv
 - use o botão de minimizar `—` ou `Esc` para encolher novamente;
 - use o botão de fechar `×` para sair;
 - `Ctrl+Shift+Space` abre/fecha a nota globalmente em X11/XWayland; no Wayland
-  nativo, ele funciona enquanto o HoryNotes estiver em foco devido às restrições
-  de segurança do compositor.
+  nativo e no Windows, ele funciona enquanto o HoryNotes estiver em foco devido
+  às restrições de segurança do compositor/sistema.
 - `Ctrl+Alt+Shift+H` alterna a presença no `Alt+Tab`; três cliques em `HoryNotes`
   fazem a mesma alternância.
 
