@@ -43,7 +43,6 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QApplication,
     QComboBox,
-    QDialog,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -71,6 +70,8 @@ APP_ICON_PATH = os.path.join(
 BUBBLE_SIZE = 52
 PANEL_SIZE = QSize(280, 260)
 PANEL_MIN_SIZE = QSize(220, 180)
+TASKS_VIEW_SIZE = QSize(430, 530)
+HISTORY_VIEW_SIZE = QSize(360, 500)
 PANEL_SIZE_SETTING = "expandedSize"
 MATCH_HISTORY_SETTING = "matchHistory"
 HN_SESSION_SETTING = "hnSession"
@@ -780,20 +781,16 @@ class ResizeHandle(QWidget):
         super().mouseReleaseEvent(event)
 
 
-class SkeldTasksDialog(QDialog):
+class SkeldTasksPanel(QWidget):
     """A light, scrollable reference for Among Us tasks."""
 
     def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
-        self.setObjectName("tasks-dialog")
-        self.setWindowTitle("Tarefas")
-        self.setModal(True)
-        self.setMinimumSize(390, 430)
-        self.resize(430, 530)
+        super().__init__(parent)
+        self.setObjectName("tasks-view")
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 15, 16, 16)
-        outer.setSpacing(10)
+        outer.setContentsMargins(6, 4, 6, 4)
+        outer.setSpacing(8)
 
         header = QHBoxLayout()
         header.setContentsMargins(0, 0, 0, 0)
@@ -809,14 +806,6 @@ class SkeldTasksDialog(QDialog):
         title_box.addWidget(self.tasks_subtitle)
         header.addLayout(title_box)
         header.addStretch(1)
-
-        close = QToolButton(self)
-        close.setObjectName("tasks-close-button")
-        close.setText("×")
-        close.setToolTip("Fechar tarefas")
-        close.setAccessibleName("Fechar lista de tarefas")
-        close.clicked.connect(self.reject)
-        header.addWidget(close)
         outer.addLayout(header)
 
         controls = QHBoxLayout()
@@ -934,7 +923,7 @@ class SkeldTasksDialog(QDialog):
         self.sections.addStretch(1)
 
 
-class MatchHistoryDialog(QDialog):
+class MatchHistoryPanel(QWidget):
     """Local archive with export and confirmed removal controls."""
 
     def __init__(
@@ -943,17 +932,13 @@ class MatchHistoryDialog(QDialog):
         entries: list[dict[str, str]],
         remove_entry: Callable[[int], None],
     ) -> None:
-        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        super().__init__(parent)
         self._entries = list(entries)
         self._remove_entry = remove_entry
-        self.setObjectName("history-dialog")
-        self.setWindowTitle("Histórico de partidas")
-        self.setModal(True)
-        self.setMinimumSize(340, 380)
-        self.resize(360, 500)
+        self.setObjectName("history-view")
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setContentsMargins(2, 2, 2, 2)
         outer.setSpacing(8)
 
         header = QHBoxLayout()
@@ -977,13 +962,6 @@ class MatchHistoryDialog(QDialog):
         export_all.clicked.connect(lambda: self._export_all(self._entries))
         self.export_all_button = export_all
         header.addWidget(export_all)
-        close = QToolButton(self)
-        close.setObjectName("history-close-button")
-        close.setText("×")
-        close.setToolTip("Fechar histórico")
-        close.setAccessibleName("Fechar histórico de partidas")
-        close.clicked.connect(self.reject)
-        header.addWidget(close)
         outer.addLayout(header)
 
         scroll = QScrollArea(self)
@@ -997,6 +975,10 @@ class MatchHistoryDialog(QDialog):
         self.records.setSpacing(8)
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
+        self._render_entries()
+
+    def set_entries(self, entries: list[dict[str, str]]) -> None:
+        self._entries = list(entries)
         self._render_entries()
 
     def _render_entries(self) -> None:
@@ -1169,6 +1151,8 @@ class FloatingNote(QWidget):
         self._animating = False
         self._animation: Optional[QPropertyAnimation] = None
         self._last_panel_size = QSize(PANEL_SIZE)
+        self._note_size = QSize(PANEL_SIZE)
+        self._active_view = "notes"
         self._reduced_motion = _reduced_motion_requested()
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
@@ -1212,6 +1196,7 @@ class FloatingNote(QWidget):
         self._load_note()
         self._restore_position()
         self._last_panel_size = self._load_panel_size()
+        self._note_size = QSize(self._last_panel_size)
 
         self._toggle_shortcut = QShortcut(QKeySequence("Ctrl+Shift+Space"), self)
         self._toggle_shortcut.setContext(Qt.ShortcutContext.ApplicationShortcut)
@@ -1223,7 +1208,7 @@ class FloatingNote(QWidget):
 
         escape = QShortcut(QKeySequence("Escape"), self)
         escape.setContext(Qt.ShortcutContext.WindowShortcut)
-        escape.activated.connect(self.collapse)
+        escape.activated.connect(self._handle_escape)
 
     def _build_panel(self) -> QFrame:
         panel = QFrame(self)
@@ -1317,7 +1302,8 @@ class FloatingNote(QWidget):
         close.setText("×")
         close.setToolTip("Sair")
         close.setAccessibleName("Sair do HoryNotes")
-        close.clicked.connect(self.close)
+        close.clicked.connect(self._on_close_or_back)
+        self.close_button = close
 
         header_layout.addWidget(done)
         header_layout.addStretch(1)
@@ -1339,6 +1325,14 @@ class FloatingNote(QWidget):
         self.editor.textChanged.connect(self._schedule_save)
         self.editor.textChanged.connect(self._update_done_enabled)
         outer.addWidget(self.editor, 1)
+        self.tasks_panel = SkeldTasksPanel(panel)
+        self.tasks_panel.setVisible(False)
+        outer.addWidget(self.tasks_panel, 1)
+        self.history_panel = MatchHistoryPanel(
+            panel, self._load_history(), self._remove_history_entry
+        )
+        self.history_panel.setVisible(False)
+        outer.addWidget(self.history_panel, 1)
         self.resize_handle = ResizeHandle(self, panel)
         return panel
 
@@ -1380,10 +1374,74 @@ class FloatingNote(QWidget):
         self.overflow_button.setVisible(compact)
 
     def _show_skeld_tasks(self) -> None:
+        self._switch_view("tasks")
+
+    def _show_notes(self) -> None:
+        self._switch_view("notes")
+
+    def _on_close_or_back(self) -> None:
+        if self._active_view == "notes":
+            self.close()
+        else:
+            self._show_notes()
+
+    def _handle_escape(self) -> None:
+        if self._active_view != "notes":
+            self._show_notes()
+        else:
+            self.collapse()
+
+    def _switch_view(self, view: str) -> None:
         if self._animating:
             return
-        dialog = SkeldTasksDialog(self)
-        dialog.exec()
+        if view == "history":
+            self.history_panel.set_entries(self._load_history())
+        if self._active_view == view:
+            return
+        self._active_view = view
+        self._apply_view_visibility()
+        if view == "notes":
+            target_size = self._note_size
+        elif view == "tasks":
+            target_size = TASKS_VIEW_SIZE
+        else:
+            target_size = HISTORY_VIEW_SIZE
+        self._resize_for_view(target_size)
+        if view == "notes":
+            self.editor.setFocus()
+        self._refresh_overlay()
+
+    def _apply_view_visibility(self) -> None:
+        notes = self._active_view == "notes"
+        self.editor.setVisible(notes)
+        self.tasks_panel.setVisible(self._active_view == "tasks")
+        self.history_panel.setVisible(self._active_view == "history")
+        if hasattr(self, "resize_handle"):
+            self.resize_handle.setVisible(notes)
+        if hasattr(self, "close_button"):
+            if notes:
+                self.close_button.setText("×")
+                self.close_button.setToolTip("Sair")
+                self.close_button.setAccessibleName("Sair do HoryNotes")
+            else:
+                self.close_button.setText("←")
+                self.close_button.setToolTip("Voltar para as notas")
+                self.close_button.setAccessibleName("Voltar para as notas")
+
+    def _resize_for_view(self, size: QSize) -> None:
+        target_size = self._size_limited_to_screen(size)
+        self._last_panel_size = QSize(target_size)
+        target = QRect(self._clamp_position(self.pos(), target_size), target_size)
+        start = QRect(self.pos(), self.size())
+        if start == target:
+            self._finish_view_resize()
+            return
+        self._animate_geometry(start, target, self._finish_view_resize)
+
+    def _finish_view_resize(self) -> None:
+        self._last_panel_size = QSize(self.size())
+        self._update_header_actions()
+        self._refresh_overlay()
 
     def set_global_shortcut_active(self, active: bool) -> None:
         """Avoid toggling twice when X11 receives the global accelerator."""
@@ -1462,10 +1520,7 @@ class FloatingNote(QWidget):
         QTimer.singleShot(1100, reset)
 
     def _show_history(self) -> None:
-        if self._animating:
-            return
-        dialog = MatchHistoryDialog(self, self._load_history(), self._remove_history_entry)
-        dialog.exec()
+        self._switch_view("history")
 
     def _remove_history_entry(self, index: int) -> None:
         entries = self._load_history()
@@ -1487,7 +1542,9 @@ class FloatingNote(QWidget):
             )
         if self._is_expanded and not self._animating:
             self._last_panel_size = QSize(self.size())
-            self._save_panel_size()
+            if self._active_view == "notes":
+                self._note_size = QSize(self.size())
+                self._save_panel_size()
 
     def _schedule_save(self) -> None:
         self._save_timer.start()
@@ -1622,7 +1679,7 @@ class FloatingNote(QWidget):
         return self._size_limited_to_screen(stored)
 
     def _save_panel_size(self) -> None:
-        size = self._size_limited_to_screen(self._last_panel_size)
+        size = self._size_limited_to_screen(self._note_size)
         if (
             size.width() < PANEL_MIN_SIZE.width()
             or size.height() < PANEL_MIN_SIZE.height()
@@ -1715,7 +1772,8 @@ class FloatingNote(QWidget):
     def _finish_expand(self) -> None:
         self.setMinimumSize(PANEL_MIN_SIZE)
         self._update_header_actions()
-        self.editor.setFocus()
+        if self._active_view == "notes":
+            self.editor.setFocus()
 
     def collapse(self) -> None:
         if not self._is_expanded or self._animating:
@@ -1755,11 +1813,14 @@ class FloatingNote(QWidget):
     def _finish_collapse(self) -> None:
         self.stack.setCurrentWidget(self.bubble)
         self._is_expanded = False
+        self._active_view = "notes"
+        self._apply_view_visibility()
+        self._last_panel_size = QSize(self._note_size)
         self._save_position()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         if event.key() == Qt.Key.Key_Escape and self._is_expanded:
-            self.collapse()
+            self._handle_escape()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -1888,16 +1949,8 @@ QToolButton#history-close-button:focus {
     border-color: #C4BBAA;
 }
 
-QDialog#tasks-dialog {
-    background: #2B2923;
-    border: 1px solid #5C574C;
-    border-radius: 16px;
-}
-
-QDialog#history-dialog {
-    background: #2B2923;
-    border: 1px solid #514D43;
-    border-radius: 20px;
+QWidget#tasks-view, QWidget#history-view {
+    background: transparent;
 }
 
 QFrame#task-view-switcher {
