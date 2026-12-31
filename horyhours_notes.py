@@ -69,7 +69,6 @@ PANEL_SIZE = QSize(280, 260)
 PANEL_MIN_SIZE = QSize(220, 180)
 PANEL_SIZE_SETTING = "expandedSize"
 MATCH_HISTORY_SETTING = "matchHistory"
-MAX_HISTORY_ENTRIES = 1024
 
 # Based on the current task table for The Skeld. Among Us has common, short,
 # and long tasks; it does not have an official "medium" category.
@@ -802,8 +801,9 @@ class MatchHistoryDialog(QDialog):
                 item.widget().deleteLater()
 
         if self._entries:
+            count = len(self._entries)
             self.history_subtitle.setText(
-                f"{len(self._entries)} de {MAX_HISTORY_ENTRIES} partidas armazenadas"
+                f"{count} partida armazenada" if count == 1 else f"{count} partidas armazenadas"
             )
             for index, entry in enumerate(self._entries):
                 card = QFrame(self)
@@ -1150,7 +1150,7 @@ class FloatingNote(QWidget):
             saved_at = entry.get("savedAt")
             if isinstance(note, str) and isinstance(saved_at, str):
                 entries.append({"note": note, "savedAt": saved_at})
-        return entries[:MAX_HISTORY_ENTRIES]
+        return entries
 
     def _complete_match(self) -> None:
         note = self.editor.toPlainText().strip()
@@ -1165,7 +1165,7 @@ class FloatingNote(QWidget):
                 "savedAt": datetime.now().astimezone().strftime("%d/%m/%Y • %H:%M"),
             },
         )
-        self.settings.setValue(MATCH_HISTORY_SETTING, entries[:MAX_HISTORY_ENTRIES])
+        self.settings.setValue(MATCH_HISTORY_SETTING, entries)
         self.editor.clear()
         self._save_note()
         self.settings.sync()
