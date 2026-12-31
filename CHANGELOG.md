@@ -42,6 +42,7 @@ Unlimited match history, `.hn` exports with the real-time typing log, and Window
 - History can export each match's log as a `.hn` text file, and the all-matches `.zip` now includes both `.txt` and `.hn` files.
 - Made `.hn` exports portable across Windows and Linux with native line endings (`CRLF` on Windows, `LF` on Linux).
 - Added the Windows launcher `run.bat`, Windows setup instructions and limited `python-xlib` to Linux installs.
+- On Hyprland, the note pins itself above fullscreen games through `hyprctl` (`pin` and `alterzorder`) and reasserts the overlay on fullscreen, workspace and focus changes.
 - Registered the Desktop application version as `0.2-beta`.
 
 ## 0.1.4-beta · 23/10/2026

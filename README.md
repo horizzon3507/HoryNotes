@@ -37,6 +37,10 @@ funcionar. Para voltar ao backend Wayland nativo, use
 `HORYHOURS_NATIVE_WAYLAND=1 ./run.sh`.
 Para reduzir movimentos, use `HORYHOURS_REDUCED_MOTION=1 ./run.sh`.
 
+No Hyprland, o app fixa a própria janela (`pin`) e a traz para o topo
+(`alterzorder`) via `hyprctl`, inclusive sobre jogos em fullscreen como Among Us,
+e reaplica isso quando a janela entra/sai de fullscreen ou troca de foco.
+
 ### Dependências
 
 Se o PyQt6 não estiver instalado:

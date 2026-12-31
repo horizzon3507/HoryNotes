@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import signal
+import socket
+import subprocess
 import sys
 import zipfile
 from datetime import datetime
@@ -378,6 +382,142 @@ class GlobalShortcutListener(QObject):
         self._display = None
         self._root = None
         self.available = False
+
+
+class HyprlandOverlay(QObject):
+    """Keep the note pinned above fullscreen games on Hyprland."""
+
+    overlayRequested = pyqtSignal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.available = False
+        self._signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+        self._hyprctl = shutil.which("hyprctl")
+        self._pid = os.getpid()
+        self._pinned_address: Optional[str] = None
+        self._stop = Event()
+        self._thread: Optional[Thread] = None
+
+    def _socket_path(self) -> Optional[str]:
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "")
+        candidates: list[str] = []
+        if runtime_dir:
+            candidates.append(
+                os.path.join(runtime_dir, "hypr", self._signature, ".socket2.sock")
+            )
+        candidates.append(os.path.join("/tmp/hypr", self._signature, ".socket2.sock"))
+        for candidate in candidates:
+            if os.path.exists(candidate):
+                return candidate
+        return None
+
+    def start(self) -> bool:
+        if not self._signature or not self._hyprctl:
+            return False
+        self.available = True
+        path = self._socket_path()
+        if path is not None:
+            self._stop.clear()
+            self._thread = Thread(
+                target=self._run, args=(path,), name="horynotes-hyprland", daemon=True
+            )
+            self._thread.start()
+        return True
+
+    def _run(self, path: str) -> None:
+        while not self._stop.is_set():
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.settimeout(0.5)
+                    connection.connect(path)
+                    connection.settimeout(None)
+                    buffer = b""
+                    while not self._stop.is_set():
+                        chunk = connection.recv(4096)
+                        if not chunk:
+                            break
+                        buffer += chunk
+                        while b"\n" in buffer:
+                            line, buffer = buffer.split(b"\n", 1)
+                            event = line.decode("utf-8", "replace")
+                            if event.startswith(
+                                ("fullscreen>>", "fullscreenstate>>", "workspace>>", "activewindow>>")
+                            ):
+                                self.overlayRequested.emit()
+            except OSError:
+                if self._stop.wait(0.5):
+                    break
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=0.6)
+        self._thread = None
+        self.available = False
+
+    def _hyprctl_output(self, *args: str) -> str:
+        if not self._hyprctl:
+            return ""
+        try:
+            completed = subprocess.run(
+                [self._hyprctl, *args],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return completed.stdout
+
+    def _find_client(self) -> tuple[Optional[str], dict]:
+        output = self._hyprctl_output("-j", "clients")
+        try:
+            clients = json.loads(output)
+        except (json.JSONDecodeError, TypeError):
+            return None, {}
+        if not isinstance(clients, list):
+            return None, {}
+        by_pid = [
+            client
+            for client in clients
+            if isinstance(client, dict) and client.get("pid") == self._pid
+        ]
+        app_name = APP_NAME.lower()
+        by_app = [
+            client
+            for client in clients
+            if isinstance(client, dict)
+            and (
+                app_name in str(client.get("title", "")).lower()
+                or app_name in str(client.get("class", "")).lower()
+                or app_name in str(client.get("initialClass", "")).lower()
+            )
+        ]
+        for candidates in (by_pid, by_app):
+            for client in candidates:
+                if str(client.get("title", "")) == APP_NAME:
+                    return str(client.get("address", "")), client
+            if candidates:
+                return str(candidates[0].get("address", "")), candidates[0]
+        return None, {}
+
+    def ensure_on_top(self) -> None:
+        if not self.available:
+            return
+        address, client = self._find_client()
+        if not address:
+            return
+        if client.get("floating") is False:
+            self._hyprctl_output("dispatch", "setfloating", f"address:{address}")
+        pinned = client.get("pinned")
+        if pinned is True:
+            self._pinned_address = address
+        elif pinned is False or self._pinned_address != address:
+            self._hyprctl_output("dispatch", "pin", f"address:{address}")
+            self._pinned_address = address
+        self._hyprctl_output("dispatch", "alterzorder", f"top,address:{address}")
 
 
 class DragSurface(QWidget):
@@ -1039,6 +1179,11 @@ class FloatingNote(QWidget):
         self._hn_last_event_at: Optional[datetime] = None
         self._hn_shadow = ""
         self._hn_suspended = True
+        self._overlay_refresher: Optional[Callable[[], None]] = None
+        self._overlay_timer = QTimer(self)
+        self._overlay_timer.setSingleShot(True)
+        self._overlay_timer.setInterval(120)
+        self._overlay_timer.timeout.connect(self._apply_overlay)
 
         self.setWindowTitle("HoryNotes")
         self.setWindowIcon(QIcon(APP_ICON_PATH))
@@ -1224,6 +1369,7 @@ class FloatingNote(QWidget):
     def _raise_again(self) -> None:
         if self.isVisible():
             self.raise_()
+            self._refresh_overlay()
 
     def _update_header_actions(self) -> None:
         if not hasattr(self, "overflow_button"):
@@ -1243,6 +1389,17 @@ class FloatingNote(QWidget):
         """Avoid toggling twice when X11 receives the global accelerator."""
         self._toggle_shortcut.setEnabled(not active)
         self._task_switcher_shortcut.setEnabled(not active)
+
+    def set_overlay_refresher(self, refresher: Callable[[], None]) -> None:
+        self._overlay_refresher = refresher
+
+    def _refresh_overlay(self) -> None:
+        if self._overlay_refresher is not None:
+            self._overlay_timer.start()
+
+    def _apply_overlay(self) -> None:
+        if self._overlay_refresher is not None:
+            self._overlay_refresher()
 
     def _load_history(self) -> list[dict[str, str]]:
         stored = self.settings.value(MATCH_HISTORY_SETTING, [])
@@ -1613,6 +1770,8 @@ class FloatingNote(QWidget):
         # untouched so the note does not steal typing from other apps.
         self.raise_()
         QTimer.singleShot(0, self.raise_)
+        QTimer.singleShot(180, self._refresh_overlay)
+        QTimer.singleShot(900, self._refresh_overlay)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
         if self._animation is not None:
@@ -2041,6 +2200,11 @@ def main() -> int:
         global_shortcut.taskSwitcherTriggered.connect(note._toggle_task_switcher_visibility)
         note.set_global_shortcut_active(True)
     app.aboutToQuit.connect(global_shortcut.stop)
+    hyprland_overlay = HyprlandOverlay()
+    if hyprland_overlay.start():
+        hyprland_overlay.overlayRequested.connect(note._refresh_overlay)
+        note.set_overlay_refresher(hyprland_overlay.ensure_on_top)
+    app.aboutToQuit.connect(hyprland_overlay.stop)
     note.show()
 
     shutdown_requested = False
