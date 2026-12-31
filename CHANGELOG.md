@@ -33,6 +33,18 @@ Stable releases carry no channel suffix; pre-release builds use `-alpha` or `-be
 
 </details>
 
+## 0.5 · 31/12/2026
+
+Compact `.hn` v3 timeline, faster history, cached Hyprland overlay, restored window position and safer export cancel. This version was made for Desktop as a stable release on 31/12/2026 (0.5).
+
+- Changed `.hn` to version 3 with compact edit operations (`pos`/`remove`/`insert`) instead of full-text snapshots, making files and saves much smaller; the viewer still replays v2 snapshots and legacy files.
+- The `.hn` viewer reconstructs text incrementally during playback and scrubbing.
+- History now loads lazily in pages of 40 with `Carregar mais`, and is not built at app startup.
+- Cached the Hyprland window address and dropped the noisy `activewindow` listener, avoiding redundant `hyprctl` calls.
+- Saved the window position as `positionX`/`positionY` plus `QPoint` and flushed it on drag, view resize and close so reopening restores the last position.
+- Cancel in export/open dialogs keeps the app open; file dialogs are parented to the main window and closing is ignored while a modal dialog is active.
+- Registered the Desktop application version as `0.5`.
+
 ## 0.4 · 31/12/2026
 
 Unified `.hn` timeline format with an in-app playback viewer and speed control. This version was made for Desktop as a stable release on 31/12/2026 (0.4).

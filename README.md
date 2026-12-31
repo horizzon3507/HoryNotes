@@ -1,6 +1,6 @@
 # HoryNotes
 
-Versão atual: `0.4`.
+Versão atual: `0.5`.
 
 ![HoryNotes](assets/HoryNotes-Lockup.svg)
 
@@ -80,9 +80,10 @@ run.bat
 ```
 
 O `.hn` é texto UTF-8 sem dependência de plataforma: os exports usam `LF` no
-Linux e `CRLF` no Windows. O formato é um JSON com uma linha do tempo de
-quadros (`format: "horynotes.hn"`, `version: 2`), guardando o texto completo em
-cada momento para reprodução com velocidade controlável no visualizador interno.
+Linux e `CRLF` no Windows. O formato é um JSON compacto (`format: "horynotes.hn"`,
+`version: 3`) com uma linha do tempo de operações (`pos`, `remove`, `insert`); o
+visualizador reconstrói o texto e controla a velocidade da reprodução. Arquivos
+v2 (snapshots) e do formato antigo continuam abrindo.
 
 ## Controles
 
@@ -96,6 +97,7 @@ cada momento para reprodução com velocidade controlável no visualizador inter
   histórico abre dentro da mesma janela;
 - use `Ver .hn` no histórico para abrir o visualizador interno: ▶/⏸, velocidade
   de `0.25×` a `16×` e barra de progresso para avançar/voltar a qualquer momento;
+- o histórico carrega em páginas de 40 partidas com o botão `Carregar mais`;
 - use `⋯ → Abrir .hn...` para visualizar um arquivo `.hn` exportado; arquivos no
   formato antigo abrem como texto somente leitura;
 - use `☷` para consultar as tarefas dentro da mesma janela; o seletor no topo
@@ -116,7 +118,8 @@ cada momento para reprodução com velocidade controlável no visualizador inter
   fazem a mesma alternância.
 
 As notas e o histórico ficam no armazenamento local do Qt (`QSettings`), sem
-servidor.
+servidor. A posição e o tamanho da janela são restaurados ao reabrir, e cancelar
+um diálogo de exportação não fecha o app.
 
 ## Identidade visual
 

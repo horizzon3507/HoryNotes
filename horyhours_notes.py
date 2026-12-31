@@ -62,7 +62,7 @@ from PyQt6.QtWidgets import (
 
 
 APP_NAME = "HoryNotes"
-APP_VERSION = "0.4"
+APP_VERSION = "0.5"
 ORGANIZATION = "HoryHours"  # Keep existing QSettings data under its original vendor name.
 SETTINGS_APP_NAME = "HoryHours Notes"
 APP_ICON_PATH = os.path.join(
@@ -79,7 +79,8 @@ PANEL_SIZE_SETTING = "expandedSize"
 MATCH_HISTORY_SETTING = "matchHistory"
 HN_SESSION_SETTING = "hnSession"
 HN_DOCUMENT_FORMAT = "horynotes.hn"
-HN_DOCUMENT_VERSION = 2
+HN_DOCUMENT_VERSION = 3
+HISTORY_PAGE_SIZE = 40
 
 # Based on the current task table for The Skeld. Among Us has common, short,
 # and long tasks; it does not have an official "medium" category.
@@ -264,24 +265,40 @@ def _format_elapsed(seconds: float) -> str:
 
 
 def _render_hn_document(
-    frames: list[dict], started_at: Optional[datetime], saved_at: str, final_text: str
+    ops: list[dict],
+    initial_text: str,
+    started_at: Optional[datetime],
+    saved_at: str,
+    final_text: str,
 ) -> str:
-    clean_frames = [
-        {"t": round(max(0.0, float(frame.get("t", 0.0))), 3), "text": str(frame.get("text", ""))}
-        for frame in frames
-        if isinstance(frame, dict)
-    ]
-    if not clean_frames:
-        clean_frames = [{"t": 0.0, "text": final_text}]
-    duration = clean_frames[-1]["t"]
+    clean_ops: list[dict] = []
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        insert = op.get("insert", "")
+        if not isinstance(insert, str):
+            continue
+        try:
+            timestamp = round(max(0.0, float(op.get("t", 0.0))), 3)
+            position = max(0, int(op.get("pos", 0)))
+            remove = max(0, int(op.get("remove", 0)))
+        except (TypeError, ValueError):
+            continue
+        clean_ops.append(
+            {"t": timestamp, "pos": position, "remove": remove, "insert": insert}
+        )
+    if not clean_ops:
+        initial_text = final_text
+    duration = clean_ops[-1]["t"] if clean_ops else 0.0
     document = {
         "format": HN_DOCUMENT_FORMAT,
         "version": HN_DOCUMENT_VERSION,
         "startedAt": started_at.isoformat() if started_at is not None else "",
         "savedAt": saved_at,
         "duration": duration,
+        "initialText": initial_text,
         "finalText": final_text,
-        "frames": clean_frames,
+        "ops": clean_ops,
     }
     return json.dumps(document, ensure_ascii=False, indent=2) + "\n"
 
@@ -293,6 +310,35 @@ def _parse_hn_document(content: str) -> Optional[dict]:
         return None
     if not isinstance(document, dict) or document.get("format") != HN_DOCUMENT_FORMAT:
         return None
+    raw_ops = document.get("ops")
+    if isinstance(raw_ops, list):
+        ops: list[dict] = []
+        for raw in raw_ops:
+            if not isinstance(raw, dict):
+                continue
+            insert = raw.get("insert", "")
+            if not isinstance(insert, str):
+                continue
+            try:
+                timestamp = max(0.0, float(raw.get("t", 0.0)))
+                position = max(0, int(raw.get("pos", 0)))
+                remove = max(0, int(raw.get("remove", 0)))
+            except (TypeError, ValueError):
+                continue
+            ops.append({"t": timestamp, "pos": position, "remove": remove, "insert": insert})
+        ops.sort(key=lambda op: op["t"])
+        try:
+            duration = max(0.0, float(document.get("duration", ops[-1]["t"] if ops else 0.0)))
+        except (TypeError, ValueError):
+            duration = ops[-1]["t"] if ops else 0.0
+        return {
+            "mode": "ops",
+            "ops": ops,
+            "initialText": str(document.get("initialText", "")),
+            "duration": max(duration, ops[-1]["t"] if ops else 0.0),
+            "savedAt": str(document.get("savedAt", "")),
+            "finalText": str(document.get("finalText", "")),
+        }
     raw_frames = document.get("frames")
     if not isinstance(raw_frames, list):
         return None
@@ -316,7 +362,10 @@ def _parse_hn_document(content: str) -> Optional[dict]:
     except (TypeError, ValueError):
         duration = frames[-1]["t"]
     return {
+        "mode": "frames",
         "frames": frames,
+        "initialText": "",
+        "ops": [],
         "duration": max(duration, frames[-1]["t"]),
         "savedAt": str(document.get("savedAt", "")),
         "finalText": str(document.get("finalText", frames[-1]["text"])),
@@ -424,6 +473,7 @@ class HyprlandOverlay(QObject):
         self._signature = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
         self._hyprctl = shutil.which("hyprctl")
         self._pid = os.getpid()
+        self._address: Optional[str] = None
         self._pinned_address: Optional[str] = None
         self._stop = Event()
         self._thread: Optional[Thread] = None
@@ -471,7 +521,7 @@ class HyprlandOverlay(QObject):
                             line, buffer = buffer.split(b"\n", 1)
                             event = line.decode("utf-8", "replace")
                             if event.startswith(
-                                ("fullscreen>>", "fullscreenstate>>", "workspace>>", "activewindow>>")
+                                ("fullscreen>>", "fullscreenstate>>", "workspace>>")
                             ):
                                 self.overlayRequested.emit()
             except OSError:
@@ -535,19 +585,29 @@ class HyprlandOverlay(QObject):
     def ensure_on_top(self) -> Optional[str]:
         if not self.available:
             return None
-        address, client = self._find_client()
-        if not address:
-            return None
-        if client.get("floating") is False:
-            self._hyprctl_output("dispatch", "setfloating", f"address:{address}")
-        pinned = client.get("pinned")
-        if pinned is True:
-            self._pinned_address = address
-        elif pinned is False or self._pinned_address != address:
-            self._hyprctl_output("dispatch", "pin", f"address:{address}")
-            self._pinned_address = address
-        self._hyprctl_output("dispatch", "alterzorder", f"top,address:{address}")
-        return address
+        for _ in range(2):
+            if self._address is None:
+                address, client = self._find_client()
+                if not address:
+                    return None
+                self._address = address
+                if client.get("floating") is False:
+                    self._hyprctl_output("dispatch", "setfloating", f"address:{address}")
+                pinned = client.get("pinned")
+                if pinned is True:
+                    self._pinned_address = address
+                elif pinned is False or self._pinned_address != address:
+                    self._hyprctl_output("dispatch", "pin", f"address:{address}")
+                    self._pinned_address = address
+            address = self._address
+            output = self._hyprctl_output(
+                "dispatch", "alterzorder", f"top,address:{address}"
+            )
+            if output.strip() == "ok":
+                return address
+            self._address = None
+            self._pinned_address = None
+        return None
 
     def focus(self) -> None:
         if not self.available:
@@ -1013,99 +1073,36 @@ class MatchHistoryPanel(QWidget):
         self.records.setSpacing(8)
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
+        self.load_more_button = QToolButton(self)
+        self.load_more_button.setObjectName("history-more-button")
+        self.load_more_button.setText("Carregar mais")
+        self.load_more_button.setToolTip("Mostrar mais partidas do histórico")
+        self.load_more_button.setAccessibleName("Carregar mais partidas")
+        self.load_more_button.clicked.connect(self._load_more)
+        self.load_more_button.setVisible(False)
+        outer.addWidget(self.load_more_button)
+        self._rendered = 0
         self._render_entries()
 
     def set_entries(self, entries: list[dict[str, str]]) -> None:
         self._entries = list(entries)
         self._render_entries()
 
-    def _render_entries(self) -> None:
+    def _clear_records(self) -> None:
         while self.records.count():
             item = self.records.takeAt(0)
             if item.widget() is not None:
                 item.widget().deleteLater()
 
+    def _render_entries(self, limit: Optional[int] = None) -> None:
+        self._clear_records()
         if self._entries:
             count = len(self._entries)
             self.history_subtitle.setText(
                 f"{count} partida armazenada" if count == 1 else f"{count} partidas armazenadas"
             )
-            for index, entry in enumerate(self._entries):
-                card = QFrame(self)
-                card.setObjectName("history-entry")
-                entry_layout = QHBoxLayout(card)
-                entry_layout.setContentsMargins(8, 8, 10, 8)
-                entry_layout.setSpacing(7)
-                rail = QFrame(card)
-                rail.setObjectName("history-timeline-rail")
-                rail.setFixedWidth(9)
-                rail_layout = QVBoxLayout(rail)
-                rail_layout.setContentsMargins(0, 1, 0, 1)
-                rail_layout.setSpacing(0)
-                marker = QLabel("•", rail)
-                marker.setObjectName("history-timeline-marker")
-                marker.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-                rail_layout.addWidget(marker)
-                rail_layout.addStretch(1)
-                entry_layout.addWidget(rail)
-                entry_content = QWidget(card)
-                card_layout = QVBoxLayout(entry_content)
-                card_layout.setContentsMargins(10, 9, 10, 9)
-                card_layout.setSpacing(5)
-                timestamp = QLabel(entry["savedAt"], card)
-                timestamp.setObjectName("history-entry-date")
-                timestamp.setFont(_ui_font(9, QFont.Weight.DemiBold))
-                note = QLabel(entry["note"], card)
-                note.setObjectName("history-entry-note")
-                note.setWordWrap(True)
-                note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                actions = QHBoxLayout()
-                actions.setContentsMargins(0, 0, 0, 0)
-                actions.setSpacing(5)
-                export = QToolButton(card)
-                export.setObjectName("history-export-button")
-                export.setText("Exportar .txt")
-                export.setToolTip("Exportar esta nota como arquivo de texto")
-                export.clicked.connect(
-                    lambda checked=False, saved_entry=entry, saved_index=index: self._export_entry(
-                        saved_entry, saved_index
-                    )
-                )
-                if entry.get("hn"):
-                    view_hn = QToolButton(card)
-                    view_hn.setObjectName("history-view-hn-button")
-                    view_hn.setText("Ver .hn")
-                    view_hn.setToolTip("Visualizar o registro .hn desta partida")
-                    view_hn.setAccessibleName("Visualizar registro .hn desta partida")
-                    view_hn.clicked.connect(
-                        lambda checked=False, saved_entry=entry: self._view_entry(saved_entry)
-                    )
-                    actions.addWidget(view_hn)
-                actions.addWidget(export)
-                if entry.get("hn"):
-                    export_hn = QToolButton(card)
-                    export_hn.setObjectName("history-export-hn-button")
-                    export_hn.setText("Exportar .hn")
-                    export_hn.setToolTip("Exportar o registro de digitação desta partida")
-                    export_hn.setAccessibleName("Exportar o registro .hn desta partida")
-                    export_hn.clicked.connect(
-                        lambda checked=False, saved_entry=entry, saved_index=index: self._export_hn_entry(
-                            saved_entry, saved_index
-                        )
-                    )
-                    actions.addWidget(export_hn)
-                remove = QToolButton(card)
-                remove.setObjectName("history-remove-button")
-                remove.setText("Remover")
-                remove.setToolTip("Remover esta partida do histórico")
-                remove.clicked.connect(lambda checked=False, saved_index=index: self._confirm_remove(saved_index))
-                actions.addWidget(remove)
-                actions.addStretch(1)
-                card_layout.addWidget(timestamp)
-                card_layout.addWidget(note)
-                card_layout.addLayout(actions)
-                entry_layout.addWidget(entry_content, 1)
-                self.records.addWidget(card)
+            self._rendered = 0
+            self._append_cards(limit if limit is not None else HISTORY_PAGE_SIZE)
         else:
             self.history_subtitle.setText("Nenhuma partida registrada ainda")
             empty = QLabel("Ao terminar uma partida, clique em Concluído para arquivar a nota atual.", self)
@@ -1113,12 +1110,109 @@ class MatchHistoryPanel(QWidget):
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setWordWrap(True)
             self.records.addWidget(empty, 1)
+            self.records.addStretch(1)
+            self._rendered = 0
+            self.load_more_button.setVisible(False)
         self.export_all_button.setEnabled(bool(self._entries))
+
+    def _append_cards(self, count: int) -> None:
+        if self.records.count():
+            last_item = self.records.itemAt(self.records.count() - 1)
+            if last_item is not None and last_item.spacerItem() is not None:
+                self.records.takeAt(self.records.count() - 1)
+        end = min(self._rendered + count, len(self._entries))
+        for index in range(self._rendered, end):
+            self.records.addWidget(self._build_entry_card(index, self._entries[index]))
+        self._rendered = end
         self.records.addStretch(1)
+        remaining = len(self._entries) - self._rendered
+        self.load_more_button.setVisible(remaining > 0)
+        if remaining > 0:
+            self.load_more_button.setText(f"Carregar mais ({remaining} restantes)")
+
+    def _load_more(self) -> None:
+        self._append_cards(HISTORY_PAGE_SIZE)
+
+    def _build_entry_card(self, index: int, entry: dict[str, str]) -> QFrame:
+        card = QFrame(self)
+        card.setObjectName("history-entry")
+        entry_layout = QHBoxLayout(card)
+        entry_layout.setContentsMargins(8, 8, 10, 8)
+        entry_layout.setSpacing(7)
+        rail = QFrame(card)
+        rail.setObjectName("history-timeline-rail")
+        rail.setFixedWidth(9)
+        rail_layout = QVBoxLayout(rail)
+        rail_layout.setContentsMargins(0, 1, 0, 1)
+        rail_layout.setSpacing(0)
+        marker = QLabel("•", rail)
+        marker.setObjectName("history-timeline-marker")
+        marker.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        rail_layout.addWidget(marker)
+        rail_layout.addStretch(1)
+        entry_layout.addWidget(rail)
+        entry_content = QWidget(card)
+        card_layout = QVBoxLayout(entry_content)
+        card_layout.setContentsMargins(10, 9, 10, 9)
+        card_layout.setSpacing(5)
+        timestamp = QLabel(entry["savedAt"], card)
+        timestamp.setObjectName("history-entry-date")
+        timestamp.setFont(_ui_font(9, QFont.Weight.DemiBold))
+        note = QLabel(entry["note"], card)
+        note.setObjectName("history-entry-note")
+        note.setWordWrap(True)
+        note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(5)
+        export = QToolButton(card)
+        export.setObjectName("history-export-button")
+        export.setText("Exportar .txt")
+        export.setToolTip("Exportar esta nota como arquivo de texto")
+        export.clicked.connect(
+            lambda checked=False, saved_entry=entry, saved_index=index: self._export_entry(
+                saved_entry, saved_index
+            )
+        )
+        if entry.get("hn"):
+            view_hn = QToolButton(card)
+            view_hn.setObjectName("history-view-hn-button")
+            view_hn.setText("Ver .hn")
+            view_hn.setToolTip("Visualizar o registro .hn desta partida")
+            view_hn.setAccessibleName("Visualizar registro .hn desta partida")
+            view_hn.clicked.connect(
+                lambda checked=False, saved_entry=entry: self._view_entry(saved_entry)
+            )
+            actions.addWidget(view_hn)
+        actions.addWidget(export)
+        if entry.get("hn"):
+            export_hn = QToolButton(card)
+            export_hn.setObjectName("history-export-hn-button")
+            export_hn.setText("Exportar .hn")
+            export_hn.setToolTip("Exportar o registro de digitação desta partida")
+            export_hn.setAccessibleName("Exportar o registro .hn desta partida")
+            export_hn.clicked.connect(
+                lambda checked=False, saved_entry=entry, saved_index=index: self._export_hn_entry(
+                    saved_entry, saved_index
+                )
+            )
+            actions.addWidget(export_hn)
+        remove = QToolButton(card)
+        remove.setObjectName("history-remove-button")
+        remove.setText("Remover")
+        remove.setToolTip("Remover esta partida do histórico")
+        remove.clicked.connect(lambda checked=False, saved_index=index: self._confirm_remove(saved_index))
+        actions.addWidget(remove)
+        actions.addStretch(1)
+        card_layout.addWidget(timestamp)
+        card_layout.addWidget(note)
+        card_layout.addLayout(actions)
+        entry_layout.addWidget(entry_content, 1)
+        return card
 
     def _confirm_remove(self, index: int) -> None:
         result = QMessageBox.question(
-            self,
+            self.window(),
             "Remover partida?",
             "Esta nota será removida do histórico local e não poderá ser recuperada.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -1128,11 +1222,11 @@ class MatchHistoryPanel(QWidget):
             return
         self._remove_entry(index)
         del self._entries[index]
-        self._render_entries()
+        self._render_entries(limit=max(HISTORY_PAGE_SIZE, self._rendered))
 
     def _export_entry(self, entry: dict[str, str], index: int) -> None:
         filename, _ = QFileDialog.getSaveFileName(
-            self,
+            self.window(),
             "Exportar nota da partida",
             _history_entry_filename(entry, index),
             "Arquivo de texto (*.txt)",
@@ -1144,11 +1238,11 @@ class MatchHistoryPanel(QWidget):
         try:
             _write_export_text(filename, _history_entry_text(entry))
         except OSError as error:
-            QMessageBox.warning(self, "Não foi possível exportar", str(error))
+            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
 
     def _export_hn_entry(self, entry: dict[str, str], index: int) -> None:
         filename, _ = QFileDialog.getSaveFileName(
-            self,
+            self.window(),
             "Exportar registro .hn",
             _history_entry_hn_filename(entry, index),
             "Registro HoryNotes (*.hn)",
@@ -1160,11 +1254,11 @@ class MatchHistoryPanel(QWidget):
         try:
             _write_export_text(filename, entry["hn"])
         except OSError as error:
-            QMessageBox.warning(self, "Não foi possível exportar", str(error))
+            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
 
     def _export_all(self, entries: list[dict[str, str]]) -> None:
         filename, _ = QFileDialog.getSaveFileName(
-            self,
+            self.window(),
             "Exportar todas as partidas",
             "horynotes-partidas.zip",
             "Arquivo ZIP (*.zip)",
@@ -1186,7 +1280,7 @@ class MatchHistoryPanel(QWidget):
                             _platform_newlines(entry["hn"]),
                         )
         except OSError as error:
-            QMessageBox.warning(self, "Não foi possível exportar", str(error))
+            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
 
 
 class HnViewerPanel(QWidget):
@@ -1195,7 +1289,12 @@ class HnViewerPanel(QWidget):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setObjectName("hn-viewer")
+        self._mode = "frames"
         self._frames: list[dict] = []
+        self._ops: list[dict] = []
+        self._initial_text = ""
+        self._op_index = 0
+        self._last_playhead = 0.0
         self._duration = 0.0
         self._playhead = 0.0
         self._playing = False
@@ -1283,9 +1382,13 @@ class HnViewerPanel(QWidget):
         parsed = _parse_hn_document(content)
         if parsed is None:
             self._legacy = True
+            self._mode = "frames"
             self._frames = []
+            self._ops = []
+            self._initial_text = ""
             self._duration = 0.0
             self._playhead = 0.0
+            self._last_playhead = 0.0
             self._current_text = content
             self.hn_subtitle.setText(title or "Formato antigo")
             self.text.setPlainText(content)
@@ -1293,9 +1396,14 @@ class HnViewerPanel(QWidget):
             self._update_progress()
             return
         self._legacy = False
-        self._frames = parsed["frames"]
+        self._mode = parsed["mode"]
+        self._frames = parsed.get("frames", [])
+        self._ops = parsed.get("ops", [])
+        self._initial_text = parsed.get("initialText", "")
+        self._op_index = 0
         self._duration = float(parsed["duration"])
         self._playhead = self._duration
+        self._last_playhead = self._duration
         self._current_text = None
         subtitle = title or parsed.get("savedAt") or ""
         if subtitle:
@@ -1359,14 +1467,32 @@ class HnViewerPanel(QWidget):
         self._update_progress()
 
     def _apply_frame(self) -> None:
-        if not self._frames:
-            return
-        frame_text = self._frames[0]["text"]
-        for frame in self._frames:
-            if frame["t"] <= self._playhead + 1e-9:
-                frame_text = frame["text"]
+        if self._mode == "ops":
+            if self._current_text is None or self._playhead < self._last_playhead:
+                text = self._initial_text
+                self._op_index = 0
             else:
-                break
+                text = self._current_text
+            while (
+                self._op_index < len(self._ops)
+                and self._ops[self._op_index]["t"] <= self._playhead + 1e-9
+            ):
+                op = self._ops[self._op_index]
+                position = max(0, min(op["pos"], len(text)))
+                remove = max(0, op["remove"])
+                text = text[:position] + op["insert"] + text[position + remove:]
+                self._op_index += 1
+            self._last_playhead = self._playhead
+            frame_text = text
+        else:
+            if not self._frames:
+                return
+            frame_text = self._frames[0]["text"]
+            for frame in self._frames:
+                if frame["t"] <= self._playhead + 1e-9:
+                    frame_text = frame["text"]
+                else:
+                    break
         if frame_text == self._current_text:
             return
         self._current_text = frame_text
@@ -1417,7 +1543,8 @@ class FloatingNote(QWidget):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(280)
         self._save_timer.timeout.connect(self._save_note)
-        self._hn_frames: list[dict] = []
+        self._hn_ops: list[dict] = []
+        self._hn_initial_text = ""
         self._hn_started_at: Optional[datetime] = None
         self._hn_shadow = ""
         self._hn_suspended = True
@@ -1597,7 +1724,7 @@ class FloatingNote(QWidget):
         outer.addWidget(self.tasks_panel, 1)
         self.history_panel = MatchHistoryPanel(
             panel,
-            self._load_history(),
+            [],
             self._remove_history_entry,
             self._open_history_hn,
         )
@@ -1728,6 +1855,7 @@ class FloatingNote(QWidget):
     def _finish_view_resize(self) -> None:
         self._last_panel_size = QSize(self.size())
         self._update_header_actions()
+        self._save_position()
         self._refresh_overlay()
 
     def set_global_shortcut_active(self, active: bool) -> None:
@@ -1801,7 +1929,11 @@ class FloatingNote(QWidget):
                 "note": note,
                 "savedAt": saved_at,
                 "hn": _render_hn_document(
-                    self._hn_frames, self._hn_started_at, saved_at, raw_note
+                    self._hn_ops,
+                    self._hn_initial_text,
+                    self._hn_started_at,
+                    saved_at,
+                    raw_note,
                 ),
             },
         )
@@ -1809,7 +1941,8 @@ class FloatingNote(QWidget):
         self._hn_suspended = True
         self.editor.clear()
         self._hn_suspended = False
-        self._hn_frames = []
+        self._hn_ops = []
+        self._hn_initial_text = ""
         self._hn_started_at = None
         self._hn_shadow = ""
         self._save_note()
@@ -1839,7 +1972,7 @@ class FloatingNote(QWidget):
 
     def _open_hn_file(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
-            self,
+            self.window(),
             "Abrir registro .hn",
             "",
             "Registro HoryNotes (*.hn);;Todos os arquivos (*)",
@@ -1850,7 +1983,7 @@ class FloatingNote(QWidget):
             with open(filename, "r", encoding="utf-8") as exported:
                 content = exported.read()
         except OSError as error:
-            QMessageBox.warning(self, "Não foi possível abrir", str(error))
+            QMessageBox.warning(self.window(), "Não foi possível abrir", str(error))
             return
         self._show_hn(content, os.path.basename(filename))
 
@@ -1883,12 +2016,13 @@ class FloatingNote(QWidget):
 
     def _save_note(self) -> None:
         self.settings.setValue("note", self.editor.toPlainText())
-        if self._hn_started_at is not None and self._hn_frames:
+        if self._hn_started_at is not None and self._hn_ops:
             self.settings.setValue(
                 HN_SESSION_SETTING,
                 {
                     "startedAt": self._hn_started_at.isoformat(),
-                    "frames": self._hn_frames,
+                    "initialText": self._hn_initial_text,
+                    "ops": self._hn_ops,
                 },
             )
         else:
@@ -1907,44 +2041,55 @@ class FloatingNote(QWidget):
         if not isinstance(stored, dict):
             return
         started_at = stored.get("startedAt")
-        raw_frames = stored.get("frames")
-        if not isinstance(started_at, str) or not isinstance(raw_frames, list):
+        raw_ops = stored.get("ops")
+        if not isinstance(started_at, str) or not isinstance(raw_ops, list):
             return
         try:
             parsed_start = datetime.fromisoformat(started_at)
         except ValueError:
             return
-        frames: list[dict] = []
-        for raw in raw_frames:
+        ops: list[dict] = []
+        for raw in raw_ops:
             if not isinstance(raw, dict):
                 continue
-            text = raw.get("text")
-            if not isinstance(text, str):
+            insert = raw.get("insert", "")
+            if not isinstance(insert, str):
                 continue
             try:
                 timestamp = max(0.0, float(raw.get("t", 0.0)))
+                position = max(0, int(raw.get("pos", 0)))
+                remove = max(0, int(raw.get("remove", 0)))
             except (TypeError, ValueError):
                 continue
-            frames.append({"t": timestamp, "text": text})
-        if frames:
+            ops.append({"t": timestamp, "pos": position, "remove": remove, "insert": insert})
+        if ops:
             self._hn_started_at = parsed_start
-            self._hn_frames = frames
+            self._hn_ops = ops
+            initial = stored.get("initialText", "")
+            self._hn_initial_text = initial if isinstance(initial, str) else ""
 
     def _record_hn_change(self, position: int, chars_removed: int, chars_added: int) -> None:
-        del position, chars_removed, chars_added
         if self._hn_suspended:
             return
-        previous_text = self._hn_shadow
         new_text = self.editor.toPlainText()
+        previous_text = self._hn_shadow
         self._hn_shadow = new_text
-        if new_text == previous_text:
+        if new_text == previous_text or (not chars_removed and not chars_added):
             return
         now = datetime.now()
         if self._hn_started_at is None:
             self._hn_started_at = now
-            self._hn_frames.append({"t": 0.0, "text": previous_text})
+            self._hn_initial_text = previous_text
         elapsed = max(0.001, (now - self._hn_started_at).total_seconds())
-        self._hn_frames.append({"t": elapsed, "text": new_text})
+        inserted = new_text[position:position + chars_added] if chars_added else ""
+        self._hn_ops.append(
+            {
+                "t": elapsed,
+                "pos": max(0, position),
+                "remove": max(0, chars_removed),
+                "insert": inserted,
+            }
+        )
 
     def _size_limited_to_screen(self, size: QSize) -> QSize:
         area = self._screen_area()
@@ -1974,9 +2119,31 @@ class FloatingNote(QWidget):
         self.settings.sync()
 
     def _restore_position(self) -> None:
-        stored = self.settings.value("position")
-        if isinstance(stored, QPoint):
-            self.move(self._clamp_position(stored, QSize(BUBBLE_SIZE, BUBBLE_SIZE)))
+        position: Optional[QPoint] = None
+        x_value = self.settings.value("positionX")
+        y_value = self.settings.value("positionY")
+        try:
+            if x_value is not None and y_value is not None:
+                position = QPoint(int(x_value), int(y_value))
+        except (TypeError, ValueError):
+            position = None
+        if position is None:
+            stored = self.settings.value("position")
+            if isinstance(stored, QPoint):
+                position = stored
+            elif isinstance(stored, (list, tuple)) and len(stored) == 2:
+                try:
+                    position = QPoint(int(stored[0]), int(stored[1]))
+                except (TypeError, ValueError):
+                    position = None
+            elif isinstance(stored, str) and "," in stored:
+                parts = stored.split(",", 1)
+                try:
+                    position = QPoint(int(parts[0]), int(parts[1]))
+                except (TypeError, ValueError):
+                    position = None
+        if position is not None:
+            self.move(self._clamp_position(position, QSize(BUBBLE_SIZE, BUBBLE_SIZE)))
             return
 
         screen = QApplication.primaryScreen()
@@ -2016,13 +2183,18 @@ class FloatingNote(QWidget):
 
     def _finish_drag(self) -> None:
         if self._drag_origin is not None:
-            self._save_position()
+            self._save_position(sync=True)
         self._drag_origin = None
 
-    def _save_position(self) -> None:
+    def _save_position(self, sync: bool = False) -> None:
         # Both states now share their top-left corner, so restoring this
         # position also restores the exact origin of the morph animation.
-        self.settings.setValue("position", self.pos())
+        position = self.pos()
+        self.settings.setValue("position", position)
+        self.settings.setValue("positionX", position.x())
+        self.settings.setValue("positionY", position.y())
+        if sync:
+            self.settings.sync()
 
     def moveEvent(self, event) -> None:  # noqa: N802 - Qt API
         # Native Wayland moves update the top-level window directly, so keep
@@ -2102,7 +2274,7 @@ class FloatingNote(QWidget):
         self._active_view = "notes"
         self._apply_view_visibility()
         self._last_panel_size = QSize(self._note_size)
-        self._save_position()
+        self._save_position(sync=True)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         if event.key() == Qt.Key.Key_Escape and self._is_expanded:
@@ -2121,12 +2293,15 @@ class FloatingNote(QWidget):
         QTimer.singleShot(900, self._refresh_overlay)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if QApplication.activeModalWidget() is not None:
+            event.ignore()
+            return
         if self._animation is not None:
             self._animation.stop()
         self._save_timer.stop()
         self._save_note()
         self._save_panel_size()
-        self._save_position()
+        self._save_position(sync=True)
         event.accept()
 
 
@@ -2418,7 +2593,8 @@ QToolButton#history-close-button {
 }
 
 QToolButton#history-export-all-button, QToolButton#history-export-button,
-QToolButton#history-export-hn-button, QToolButton#history-view-hn-button {
+QToolButton#history-export-hn-button, QToolButton#history-view-hn-button,
+QToolButton#history-more-button {
     color: #E9E3D7;
     background: #3B392F;
     border: 1px solid #514D43;
@@ -2444,7 +2620,8 @@ QToolButton#history-export-all-button {
 }
 
 QToolButton#history-export-all-button:hover, QToolButton#history-export-button:hover,
-QToolButton#history-export-hn-button:hover, QToolButton#history-view-hn-button:hover {
+QToolButton#history-export-hn-button:hover, QToolButton#history-view-hn-button:hover,
+QToolButton#history-more-button:hover {
     background: #514D43;
     border-color: #C4BBAA;
 }
@@ -2456,7 +2633,8 @@ QToolButton#history-remove-button:hover {
 }
 
 QToolButton#history-export-all-button:pressed, QToolButton#history-export-button:pressed,
-QToolButton#history-export-hn-button:pressed, QToolButton#history-view-hn-button:pressed {
+QToolButton#history-export-hn-button:pressed, QToolButton#history-view-hn-button:pressed,
+QToolButton#history-more-button:pressed {
     background: #1B1913;
 }
 
