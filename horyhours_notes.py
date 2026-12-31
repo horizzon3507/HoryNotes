@@ -235,6 +235,18 @@ def _history_entry_hn_filename(entry: dict[str, str], index: int) -> str:
     return f"{_history_entry_basename(entry, index)}.hn"
 
 
+def _platform_newlines(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    if os.name == "nt":
+        return normalized.replace("\n", "\r\n")
+    return normalized
+
+
+def _write_export_text(filename: str, text: str) -> None:
+    with open(filename, "w", encoding="utf-8", newline="") as exported:
+        exported.write(_platform_newlines(text))
+
+
 def _format_elapsed(seconds: float) -> str:
     total = max(0, int(seconds))
     hours, remainder = divmod(total, 3600)
@@ -960,8 +972,7 @@ class MatchHistoryDialog(QDialog):
         if not filename.lower().endswith(".txt"):
             filename += ".txt"
         try:
-            with open(filename, "w", encoding="utf-8") as exported:
-                exported.write(_history_entry_text(entry))
+            _write_export_text(filename, _history_entry_text(entry))
         except OSError as error:
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
@@ -977,8 +988,7 @@ class MatchHistoryDialog(QDialog):
         if not filename.lower().endswith(".hn"):
             filename += ".hn"
         try:
-            with open(filename, "w", encoding="utf-8") as exported:
-                exported.write(entry["hn"])
+            _write_export_text(filename, entry["hn"])
         except OSError as error:
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
@@ -996,9 +1006,15 @@ class MatchHistoryDialog(QDialog):
         try:
             with zipfile.ZipFile(filename, "w", zipfile.ZIP_DEFLATED) as archive:
                 for index, entry in enumerate(entries):
-                    archive.writestr(_history_entry_filename(entry, index), _history_entry_text(entry))
+                    archive.writestr(
+                        _history_entry_filename(entry, index),
+                        _platform_newlines(_history_entry_text(entry)),
+                    )
                     if entry.get("hn"):
-                        archive.writestr(_history_entry_hn_filename(entry, index), entry["hn"])
+                        archive.writestr(
+                            _history_entry_hn_filename(entry, index),
+                            _platform_newlines(entry["hn"]),
+                        )
         except OSError as error:
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
