@@ -30,6 +30,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import (
     QColor,
+    QCursor,
     QFont,
     QKeySequence,
     QAction,
@@ -504,12 +505,12 @@ class HyprlandOverlay(QObject):
                 return str(candidates[0].get("address", "")), candidates[0]
         return None, {}
 
-    def ensure_on_top(self) -> None:
+    def ensure_on_top(self) -> Optional[str]:
         if not self.available:
-            return
+            return None
         address, client = self._find_client()
         if not address:
-            return
+            return None
         if client.get("floating") is False:
             self._hyprctl_output("dispatch", "setfloating", f"address:{address}")
         pinned = client.get("pinned")
@@ -519,6 +520,14 @@ class HyprlandOverlay(QObject):
             self._hyprctl_output("dispatch", "pin", f"address:{address}")
             self._pinned_address = address
         self._hyprctl_output("dispatch", "alterzorder", f"top,address:{address}")
+        return address
+
+    def focus(self) -> None:
+        if not self.available:
+            return
+        address = self.ensure_on_top()
+        if address:
+            self._hyprctl_output("dispatch", "focuswindow", f"address:{address}")
 
 
 class DragSurface(QWidget):
@@ -1164,10 +1173,16 @@ class FloatingNote(QWidget):
         self._hn_shadow = ""
         self._hn_suspended = True
         self._overlay_refresher: Optional[Callable[[], None]] = None
+        self._overlay_focuser: Optional[Callable[[], None]] = None
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setSingleShot(True)
         self._overlay_timer.setInterval(120)
         self._overlay_timer.timeout.connect(self._apply_overlay)
+        self._pointer_inside = False
+        self._hover_focus_timer = QTimer(self)
+        self._hover_focus_timer.setInterval(120)
+        self._hover_focus_timer.timeout.connect(self._check_pointer_hover)
+        self._hover_focus_timer.start()
 
         self.setWindowTitle("HoryNotes")
         self.setWindowIcon(QIcon(APP_ICON_PATH))
@@ -1451,6 +1466,9 @@ class FloatingNote(QWidget):
     def set_overlay_refresher(self, refresher: Callable[[], None]) -> None:
         self._overlay_refresher = refresher
 
+    def set_overlay_focuser(self, focuser: Callable[[], None]) -> None:
+        self._overlay_focuser = focuser
+
     def _refresh_overlay(self) -> None:
         if self._overlay_refresher is not None:
             self._overlay_timer.start()
@@ -1458,6 +1476,26 @@ class FloatingNote(QWidget):
     def _apply_overlay(self) -> None:
         if self._overlay_refresher is not None:
             self._overlay_refresher()
+
+    def _check_pointer_hover(self) -> None:
+        if not self.isVisible():
+            self._pointer_inside = False
+            return
+        inside = self.frameGeometry().contains(QCursor.pos())
+        if not inside:
+            self._pointer_inside = False
+            return
+        if self._pointer_inside:
+            return
+        self._pointer_inside = True
+        self._focus_from_hover()
+
+    def _focus_from_hover(self) -> None:
+        self.raise_()
+        if not self.isActiveWindow():
+            self.activateWindow()
+        if self._overlay_focuser is not None:
+            self._overlay_focuser()
 
     def _load_history(self) -> list[dict[str, str]]:
         stored = self.settings.value(MATCH_HISTORY_SETTING, [])
@@ -2257,6 +2295,7 @@ def main() -> int:
     if hyprland_overlay.start():
         hyprland_overlay.overlayRequested.connect(note._refresh_overlay)
         note.set_overlay_refresher(hyprland_overlay.ensure_on_top)
+        note.set_overlay_focuser(hyprland_overlay.focus)
     app.aboutToQuit.connect(hyprland_overlay.stop)
     note.show()
 
