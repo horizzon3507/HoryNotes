@@ -69,6 +69,8 @@ PANEL_SIZE = QSize(280, 260)
 PANEL_MIN_SIZE = QSize(220, 180)
 PANEL_SIZE_SETTING = "expandedSize"
 MATCH_HISTORY_SETTING = "matchHistory"
+HN_SESSION_SETTING = "hnSession"
+HN_ACTION_MERGE_WINDOW = 2.0
 
 # Based on the current task table for The Skeld. Among Us has common, short,
 # and long tasks; it does not have an official "medium" category.
@@ -218,11 +220,62 @@ def _history_entry_text(entry: dict[str, str]) -> str:
     return f"HoryNotes — partida\nData: {entry['savedAt']}\n\n{entry['note']}\n"
 
 
-def _history_entry_filename(entry: dict[str, str], index: int) -> str:
+def _history_entry_basename(entry: dict[str, str], index: int) -> str:
     safe_date = "".join(
         character if character.isalnum() else "-" for character in entry["savedAt"]
     ).strip("-")
-    return f"horynotes-partida-{index + 1:03d}-{safe_date}.txt"
+    return f"horynotes-partida-{index + 1:03d}-{safe_date}"
+
+
+def _history_entry_filename(entry: dict[str, str], index: int) -> str:
+    return f"{_history_entry_basename(entry, index)}.txt"
+
+
+def _history_entry_hn_filename(entry: dict[str, str], index: int) -> str:
+    return f"{_history_entry_basename(entry, index)}.hn"
+
+
+def _format_elapsed(seconds: float) -> str:
+    total = max(0, int(seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
+def _hn_quote(text: str) -> str:
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+        .replace('"', '\\"')
+    )
+    return f'"{escaped}"'
+
+
+def _render_hn_log(actions: list[dict], saved_at: str, final_text: str) -> str:
+    lines = ["HoryNotes — registro .hn", f"Data: {saved_at}"]
+    if actions:
+        duration = max(float(action.get("elapsed", 0.0)) for action in actions)
+        lines.append(f"Duração: {_format_elapsed(duration)}")
+    lines.append("")
+    if actions:
+        for action in actions:
+            stamp = _format_elapsed(float(action.get("elapsed", 0.0)))
+            kind = action.get("kind")
+            if kind == "insert":
+                lines.append(f"[{stamp}] escreveu {_hn_quote(str(action.get('text', '')))}")
+            elif kind == "delete":
+                lines.append(f"[{stamp}] apagou {_hn_quote(str(action.get('text', '')))}")
+            elif kind == "replace":
+                lines.append(
+                    f"[{stamp}] substituiu {_hn_quote(str(action.get('old', '')))}"
+                    f" por {_hn_quote(str(action.get('new', '')))}"
+                )
+    else:
+        lines.append("Nenhuma edição registrada nesta sessão.")
+    lines.extend(["", "--- texto final ---", final_text])
+    return "\n".join(lines) + "\n"
 
 
 class GlobalShortcutListener(QObject):
@@ -767,7 +820,7 @@ class MatchHistoryDialog(QDialog):
         export_all = QToolButton(self)
         export_all.setObjectName("history-export-all-button")
         export_all.setText("Exportar tudo")
-        export_all.setToolTip("Exportar todas as partidas em um arquivo .zip")
+        export_all.setToolTip("Exportar todas as partidas em um arquivo .zip (.txt e .hn)")
         export_all.setAccessibleName("Exportar todas as partidas em arquivo ZIP")
         export_all.clicked.connect(lambda: self._export_all(self._entries))
         self.export_all_button = export_all
@@ -846,12 +899,24 @@ class MatchHistoryDialog(QDialog):
                         saved_entry, saved_index
                     )
                 )
+                actions.addWidget(export)
+                if entry.get("hn"):
+                    export_hn = QToolButton(card)
+                    export_hn.setObjectName("history-export-hn-button")
+                    export_hn.setText("Exportar .hn")
+                    export_hn.setToolTip("Exportar o registro de digitação desta partida")
+                    export_hn.setAccessibleName("Exportar o registro .hn desta partida")
+                    export_hn.clicked.connect(
+                        lambda checked=False, saved_entry=entry, saved_index=index: self._export_hn_entry(
+                            saved_entry, saved_index
+                        )
+                    )
+                    actions.addWidget(export_hn)
                 remove = QToolButton(card)
                 remove.setObjectName("history-remove-button")
                 remove.setText("Remover")
                 remove.setToolTip("Remover esta partida do histórico")
                 remove.clicked.connect(lambda checked=False, saved_index=index: self._confirm_remove(saved_index))
-                actions.addWidget(export)
                 actions.addWidget(remove)
                 actions.addStretch(1)
                 card_layout.addWidget(timestamp)
@@ -900,6 +965,23 @@ class MatchHistoryDialog(QDialog):
         except OSError as error:
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
+    def _export_hn_entry(self, entry: dict[str, str], index: int) -> None:
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar registro .hn",
+            _history_entry_hn_filename(entry, index),
+            "Registro HoryNotes (*.hn)",
+        )
+        if not filename:
+            return
+        if not filename.lower().endswith(".hn"):
+            filename += ".hn"
+        try:
+            with open(filename, "w", encoding="utf-8") as exported:
+                exported.write(entry["hn"])
+        except OSError as error:
+            QMessageBox.warning(self, "Não foi possível exportar", str(error))
+
     def _export_all(self, entries: list[dict[str, str]]) -> None:
         filename, _ = QFileDialog.getSaveFileName(
             self,
@@ -915,6 +997,8 @@ class MatchHistoryDialog(QDialog):
             with zipfile.ZipFile(filename, "w", zipfile.ZIP_DEFLATED) as archive:
                 for index, entry in enumerate(entries):
                     archive.writestr(_history_entry_filename(entry, index), _history_entry_text(entry))
+                    if entry.get("hn"):
+                        archive.writestr(_history_entry_hn_filename(entry, index), entry["hn"])
         except OSError as error:
             QMessageBox.warning(self, "Não foi possível exportar", str(error))
 
@@ -934,6 +1018,11 @@ class FloatingNote(QWidget):
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(280)
         self._save_timer.timeout.connect(self._save_note)
+        self._hn_actions: list[dict] = []
+        self._hn_started_at: Optional[datetime] = None
+        self._hn_last_event_at: Optional[datetime] = None
+        self._hn_shadow = ""
+        self._hn_suspended = True
 
         self.setWindowTitle("HoryNotes")
         self.setWindowIcon(QIcon(APP_ICON_PATH))
@@ -1085,6 +1174,7 @@ class FloatingNote(QWidget):
         self.editor.setPlaceholderText("Anote o que está acontecendo nesta partida...")
         self.editor.setTabChangesFocus(False)
         self.editor.setFont(_ui_font(12))
+        self.editor.document().contentsChange.connect(self._record_hn_change)
         self.editor.textChanged.connect(self._schedule_save)
         self.editor.textChanged.connect(self._update_done_enabled)
         outer.addWidget(self.editor, 1)
@@ -1149,7 +1239,11 @@ class FloatingNote(QWidget):
             note = entry.get("note")
             saved_at = entry.get("savedAt")
             if isinstance(note, str) and isinstance(saved_at, str):
-                entries.append({"note": note, "savedAt": saved_at})
+                parsed = {"note": note, "savedAt": saved_at}
+                hn = entry.get("hn")
+                if isinstance(hn, str):
+                    parsed["hn"] = hn
+                entries.append(parsed)
         return entries
 
     def _complete_match(self) -> None:
@@ -1157,16 +1251,24 @@ class FloatingNote(QWidget):
         if not note:
             self._show_done_feedback("—", "Nada para arquivar")
             return
+        saved_at = datetime.now().astimezone().strftime("%d/%m/%Y • %H:%M")
         entries = self._load_history()
         entries.insert(
             0,
             {
                 "note": note,
-                "savedAt": datetime.now().astimezone().strftime("%d/%m/%Y • %H:%M"),
+                "savedAt": saved_at,
+                "hn": _render_hn_log(self._hn_actions, saved_at, note),
             },
         )
         self.settings.setValue(MATCH_HISTORY_SETTING, entries)
+        self._hn_suspended = True
         self.editor.clear()
+        self._hn_suspended = False
+        self._hn_actions = []
+        self._hn_started_at = None
+        self._hn_last_event_at = None
+        self._hn_shadow = ""
         self._save_note()
         self.settings.sync()
         self._show_done_feedback("Salvo", "Nota arquivada")
@@ -1219,10 +1321,115 @@ class FloatingNote(QWidget):
 
     def _save_note(self) -> None:
         self.settings.setValue("note", self.editor.toPlainText())
+        if self._hn_started_at is not None and self._hn_actions:
+            self.settings.setValue(
+                HN_SESSION_SETTING,
+                {
+                    "startedAt": self._hn_started_at.isoformat(),
+                    "actions": self._hn_actions,
+                },
+            )
+        else:
+            self.settings.remove(HN_SESSION_SETTING)
         self.settings.sync()
 
     def _load_note(self) -> None:
+        self._hn_suspended = True
         self.editor.setPlainText(str(self.settings.value("note", "")))
+        self._hn_suspended = False
+        self._hn_shadow = self.editor.toPlainText()
+        self._load_hn_session()
+
+    def _load_hn_session(self) -> None:
+        stored = self.settings.value(HN_SESSION_SETTING)
+        if not isinstance(stored, dict):
+            return
+        started_at = stored.get("startedAt")
+        raw_actions = stored.get("actions")
+        if not isinstance(started_at, str) or not isinstance(raw_actions, list):
+            return
+        try:
+            parsed_start = datetime.fromisoformat(started_at)
+        except ValueError:
+            return
+        actions: list[dict] = []
+        for raw in raw_actions:
+            if not isinstance(raw, dict):
+                continue
+            kind = raw.get("kind")
+            if kind not in {"insert", "delete", "replace"}:
+                continue
+            try:
+                elapsed = float(raw.get("elapsed", 0.0))
+            except (TypeError, ValueError):
+                continue
+            action = {"elapsed": elapsed, "kind": kind}
+            if kind == "replace":
+                action["old"] = str(raw.get("old", ""))
+                action["new"] = str(raw.get("new", ""))
+            else:
+                action["text"] = str(raw.get("text", ""))
+                try:
+                    action["pos"] = int(raw.get("pos", 0))
+                except (TypeError, ValueError):
+                    action["pos"] = 0
+            actions.append(action)
+        if actions:
+            self._hn_started_at = parsed_start
+            self._hn_actions = actions
+
+    def _record_hn_change(self, position: int, chars_removed: int, chars_added: int) -> None:
+        if self._hn_suspended:
+            return
+        new_text = self.editor.toPlainText()
+        removed_text = (
+            self._hn_shadow[position:position + chars_removed] if chars_removed else ""
+        )
+        added_text = new_text[position:position + chars_added] if chars_added else ""
+        self._hn_shadow = new_text
+        if not removed_text and not added_text:
+            return
+        now = datetime.now()
+        if self._hn_started_at is None:
+            self._hn_started_at = now
+        elapsed = max(0.0, (now - self._hn_started_at).total_seconds())
+        last = self._hn_actions[-1] if self._hn_actions else None
+        recent = (
+            self._hn_last_event_at is not None
+            and (now - self._hn_last_event_at).total_seconds() <= HN_ACTION_MERGE_WINDOW
+        )
+        can_merge = recent and last is not None
+        if removed_text and added_text:
+            self._hn_actions.append(
+                {"elapsed": elapsed, "kind": "replace", "old": removed_text, "new": added_text}
+            )
+        elif added_text:
+            if (
+                can_merge
+                and last.get("kind") == "insert"
+                and position == int(last.get("pos", -1)) + len(str(last.get("text", "")))
+            ):
+                last["text"] = str(last["text"]) + added_text
+            else:
+                self._hn_actions.append(
+                    {"elapsed": elapsed, "kind": "insert", "text": added_text, "pos": position}
+                )
+        else:
+            if can_merge and last.get("kind") == "delete":
+                if position < int(last.get("pos", -1)):
+                    last["text"] = removed_text + str(last["text"])
+                    last["pos"] = position
+                elif position == int(last.get("pos", -1)):
+                    last["text"] = str(last["text"]) + removed_text
+                else:
+                    self._hn_actions.append(
+                        {"elapsed": elapsed, "kind": "delete", "text": removed_text, "pos": position}
+                    )
+            else:
+                self._hn_actions.append(
+                    {"elapsed": elapsed, "kind": "delete", "text": removed_text, "pos": position}
+                )
+        self._hn_last_event_at = now
 
     def _size_limited_to_screen(self, size: QSize) -> QSize:
         area = self._screen_area()
@@ -1617,7 +1824,8 @@ QToolButton#history-close-button {
     color: #D1C5B5;
 }
 
-QToolButton#history-export-all-button, QToolButton#history-export-button {
+QToolButton#history-export-all-button, QToolButton#history-export-button,
+QToolButton#history-export-hn-button {
     color: #E9E3D7;
     background: #3B392F;
     border: 1px solid #514D43;
@@ -1642,7 +1850,8 @@ QToolButton#history-export-all-button {
     padding-right: 8px;
 }
 
-QToolButton#history-export-all-button:hover, QToolButton#history-export-button:hover {
+QToolButton#history-export-all-button:hover, QToolButton#history-export-button:hover,
+QToolButton#history-export-hn-button:hover {
     background: #514D43;
     border-color: #C4BBAA;
 }
@@ -1653,7 +1862,8 @@ QToolButton#history-remove-button:hover {
     border-color: #8C5B50;
 }
 
-QToolButton#history-export-all-button:pressed, QToolButton#history-export-button:pressed {
+QToolButton#history-export-all-button:pressed, QToolButton#history-export-button:pressed,
+QToolButton#history-export-hn-button:pressed {
     background: #1B1913;
 }
 
