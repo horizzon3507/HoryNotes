@@ -1,6 +1,6 @@
 # HoryNotes
 
-Versão atual: `0.2`.
+Versão atual: `0.3`.
 
 ![HoryNotes](assets/HoryNotes-Lockup.svg)
 
@@ -41,7 +41,9 @@ curl -fsSL https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install
 ```
 
 No Windows (PowerShell), instala em `%LOCALAPPDATA%\HoryNotes`, instala o
-ícone e cria atalhos no Menu Iniciar e na Área de Trabalho:
+ícone e cria atalhos no Menu Iniciar e na Área de Trabalho. Se o Python 3 não
+estiver instalado, o script instala automaticamente via `winget` ou pelo
+instalador oficial:
 
 ```powershell
 irm https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install.ps1 | iex
@@ -56,6 +58,8 @@ Para reduzir movimentos, use `HORYHOURS_REDUCED_MOTION=1 ./run.sh`.
 No Hyprland, o app fixa a própria janela (`pin`) e a traz para o topo
 (`alterzorder`) via `hyprctl`, inclusive sobre jogos em fullscreen como Among Us,
 e reaplica isso quando a janela entra/sai de fullscreen ou troca de foco.
+Passar o mouse sobre a bolinha ou sobre o painel aberto também foca a janela na
+hora (`focuswindow`), sem precisar de `Alt+Tab`.
 
 ### Dependências
 
@@ -87,13 +91,18 @@ Linux e `CRLF` no Windows, então abrem direto no editor de texto de cada sistem
   outra; ele só fica disponível com texto no editor;
 - use `◷` para consultar as notas arquivadas sem limite, exportar cada uma como
   `.txt` ou `.hn` (registro em tempo real do que foi digitado e apagado) ou todas
-  em um arquivo `.zip`;
-- use `☷` para consultar as tarefas; o seletor no topo abre sempre em The Skeld
-  e também inclui MIRA HQ, Polus, The Airship e The Fungle;
+  em um arquivo `.zip`; o histórico abre dentro da mesma janela;
+- use `☷` para consultar as tarefas dentro da mesma janela; o seletor no topo
+  abre sempre em The Skeld e também inclui MIRA HQ, Polus, The Airship e The
+  Fungle;
 - no The Skeld, alterne entre categoria e sala; em painéis estreitos, Histórico
   e Tarefas ficam no menu `⋯`;
+- no histórico ou nas tarefas, o botão `×` vira `←` para voltar às notas (e
+  `Esc` também volta);
+- passar o mouse sobre a bolinha ou sobre o painel foca a janela imediatamente,
+  inclusive sobre um jogo em fullscreen no Hyprland;
 - use o botão de minimizar `—` ou `Esc` para encolher novamente;
-- use o botão de fechar `×` para sair;
+- use o botão de fechar `×` (na tela de notas) para sair;
 - `Ctrl+Shift+Space` abre/fecha a nota globalmente em X11/XWayland; no Wayland
   nativo e no Windows, ele funciona enquanto o HoryNotes estiver em foco devido
   às restrições de segurança do compositor/sistema.

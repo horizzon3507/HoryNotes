@@ -33,6 +33,16 @@ Stable releases carry no channel suffix; pre-release builds use `-alpha` or `-be
 
 </details>
 
+## 0.3 · 31/12/2026
+
+Tasks and history open inside the same window, immediate pointer-hover focus on Hyprland, and a more robust Windows installer. This version was made for Desktop as a stable release on 31/12/2026 (0.3).
+
+- Moved the tasks and history views into the main HoryNotes window; opening them expands the same panel and the `×` button becomes `←` to return to the notes (`Esc` also goes back).
+- Hovering the bubble or the expanded panel now focuses the note immediately, including over a fullscreen game on Hyprland through `hyprctl dispatch focuswindow`.
+- Fixed the Windows installer when piped through `irm | iex` by removing the UTF-8 BOM that broke the first line.
+- Added Python 3 detection across the `py` launcher, PATH and common install folders, with automatic installation via `winget` or the official Python installer when missing.
+- Registered the Desktop application version as `0.3`.
+
 ## 0.2 · 31/12/2026
 
 Unlimited match history, `.hn` exports with the real-time typing log, and Windows + Linux support. This version was made for Desktop as a stable release on 31/12/2026 (0.2).
