@@ -15,11 +15,11 @@ Here the installable surface is **Desktop** (Python + PyQt6). Other apps swap in
 
 | Part | What you install | Example |
 | --- | --- | --- |
-| **Desktop** | HoryNotes floating quick-note app | `0.2-beta` |
+| **Desktop** | HoryNotes floating quick-note app | `0.2` |
 
 With one surface there is no `m` in the tag and no per-surface sections — just the version notes.
 
-Each release heading is the version and date (`## 0.2-beta · 31/12/2026`); under it, a short summary ends with a plain sentence like: “This version was made for Desktop with a beta release channel on 31/12/2026 (0.2-beta).”
+Each release heading is the version and date (`## 0.2 · 31/12/2026`); under it, a short summary ends with a plain sentence like: “This version was made for Desktop as a stable release on 31/12/2026 (0.2).”
 
 ### What the pre-release suffix means
 
@@ -29,13 +29,13 @@ Each release heading is the version and date (`## 0.2-beta · 31/12/2026`); unde
 | **-beta** | Mostly there, but still rough. Fine to try; not the “official” install. |
 | **(no suffix)** | Stable — ready for daily use. This is what we put on GitHub Releases and the AUR. |
 
-Stable releases carry no channel suffix. While desktop and compositor behaviour settles, builds stay **beta**.
+Stable releases carry no channel suffix; pre-release builds use `-alpha` or `-beta`.
 
 </details>
 
-## 0.2-beta · 31/12/2026
+## 0.2 · 31/12/2026
 
-Unlimited match history, `.hn` exports with the real-time typing log, and Windows + Linux support. This version was made for Desktop with a beta release channel on 31/12/2026 (0.2-beta).
+Unlimited match history, `.hn` exports with the real-time typing log, and Windows + Linux support. This version was made for Desktop as a stable release on 31/12/2026 (0.2).
 
 - Removed the match history cap, so every archived note is kept and included in individual and ZIP exports.
 - Added a real-time typing log per match: insertions, deletions and replacements are recorded while writing, persisted during the match and archived on completion.
@@ -43,7 +43,7 @@ Unlimited match history, `.hn` exports with the real-time typing log, and Window
 - Made `.hn` exports portable across Windows and Linux with native line endings (`CRLF` on Windows, `LF` on Linux).
 - Added the Windows launcher `run.bat`, Windows setup instructions and limited `python-xlib` to Linux installs.
 - On Hyprland, the note pins itself above fullscreen games through `hyprctl` (`pin` and `alterzorder`) and reasserts the overlay on fullscreen, workspace and focus changes.
-- Registered the Desktop application version as `0.2-beta`.
+- Registered the Desktop application version as `0.2`.
 
 ## 0.1.4-beta · 23/10/2026
 

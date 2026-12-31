@@ -1,6 +1,6 @@
 # HoryNotes
 
-Versão atual: `0.2-beta`.
+Versão atual: `0.2`.
 
 ![HoryNotes](assets/HoryNotes-Lockup.svg)
 
