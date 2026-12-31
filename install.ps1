@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+# HoryNotes installer for Windows (PowerShell 5.1+)
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -11,6 +11,64 @@ $AssetsDir = Join-Path $InstallDir "assets"
 function Write-Step {
     param([string]$Message)
     Write-Host "==> $Message"
+}
+
+function Find-Python {
+    if (Get-Command py -ErrorAction SilentlyContinue) {
+        $version = & py -3 --version 2>&1
+        if ($LASTEXITCODE -eq 0 -and ("$version" -match "Python 3\.")) {
+            return @{ Exe = "py"; Prefix = @("-3") }
+        }
+    }
+    foreach ($candidate in @("python", "python3")) {
+        $command = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($command -and $command.Source -notlike "*WindowsApps*") {
+            $version = & $command.Source --version 2>&1
+            if ($LASTEXITCODE -eq 0 -and ("$version" -match "Python 3\.")) {
+                return @{ Exe = $command.Source; Prefix = @() }
+            }
+        }
+    }
+    $roots = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Python"),
+        $env:ProgramFiles,
+        ${env:ProgramFiles(x86)},
+        "C:\"
+    ) | Where-Object { $_ -and (Test-Path $_) }
+    foreach ($root in $roots) {
+        $found = Get-ChildItem -Path $root -Filter "Python3*" -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName "python.exe" } |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+        if ($found) {
+            return @{ Exe = $found; Prefix = @() }
+        }
+    }
+    return $null
+}
+
+function Install-Python {
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget) {
+        Write-Step "Python 3 nao encontrado; instalando via winget..."
+        & winget install --id Python.Python.3.12 -e --scope user --silent --accept-package-agreements --accept-source-agreements *> $null
+        if ($LASTEXITCODE -eq 0) {
+            return
+        }
+        Write-Step "winget nao instalou o Python; baixando o instalador oficial..."
+    }
+    $arch = $env:PROCESSOR_ARCHITECTURE
+    $installerName = if ($arch -eq "ARM64") { "python-3.12.10-arm64.exe" } else { "python-3.12.10-amd64.exe" }
+    $installerPath = Join-Path ([System.IO.Path]::GetTempPath()) $installerName
+    Write-Step "Baixando Python 3..."
+    Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.12.10/$installerName" -OutFile $installerPath -UseBasicParsing
+    Write-Step "Instalando Python 3..."
+    $process = Start-Process -FilePath $installerPath -ArgumentList @("/quiet", "InstallAllUsers=0", "PrependPath=1", "Include_pip=1") -Wait -PassThru
+    Remove-Item -Path $installerPath -Force -ErrorAction SilentlyContinue
+    if ($process.ExitCode -ne 0) {
+        throw "Falha ao instalar o Python 3 (codigo $($process.ExitCode))."
+    }
 }
 
 $TempDir = $null
@@ -29,32 +87,21 @@ try {
             Where-Object { Test-Path (Join-Path $_.FullName "horyhours_notes.py") } |
             Select-Object -First 1
         if (-not $Extracted) {
-            throw "Não foi possível localizar o código-fonte baixado."
+            throw "Nao foi possivel localizar o codigo-fonte baixado."
         }
         $SourceDir = $Extracted.FullName
     }
 
-    $PythonExe = $null
-    $PythonPrefix = @()
-    if (Get-Command py -ErrorAction SilentlyContinue) {
-        & py -3 --version *> $null
-        if ($LASTEXITCODE -eq 0) {
-            $PythonExe = "py"
-            $PythonPrefix = @("-3")
-        }
+    $Python = Find-Python
+    if (-not $Python) {
+        Install-Python
+        $Python = Find-Python
     }
-    if (-not $PythonExe) {
-        $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
-        if ($PythonCommand) {
-            & $PythonCommand.Source --version *> $null
-            if ($LASTEXITCODE -eq 0) {
-                $PythonExe = $PythonCommand.Source
-            }
-        }
+    if (-not $Python) {
+        throw "Python 3 nao encontrado mesmo apos a instalacao. Instale manualmente em https://www.python.org/downloads/."
     }
-    if (-not $PythonExe) {
-        throw "Python 3 não encontrado. Instale em https://www.python.org/downloads/ e marque 'Add python.exe to PATH'."
-    }
+    $PythonExe = $Python.Exe
+    $PythonPrefix = $Python.Prefix
 
     Write-Step "Instalando em $InstallDir..."
     New-Item -ItemType Directory -Path $AssetsDir -Force | Out-Null
@@ -74,10 +121,10 @@ try {
             throw "Falha ao criar o ambiente Python."
         }
     }
-    Write-Step "Instalando dependências..."
+    Write-Step "Instalando dependencias..."
     & $VenvPython -m pip install --disable-pip-version-check -q -r (Join-Path $InstallDir "requirements.txt")
     if ($LASTEXITCODE -ne 0) {
-        throw "Falha ao instalar as dependências."
+        throw "Falha ao instalar as dependencias."
     }
 
     $Pythonw = Join-Path $VenvDir "Scripts\pythonw.exe"
@@ -101,7 +148,7 @@ try {
         $Shortcut.Save()
     }
 
-    Write-Step "Criando atalhos e ícones..."
+    Write-Step "Criando atalhos e icones..."
     $StartMenuDir = [Environment]::GetFolderPath("Programs")
     if ($StartMenuDir) {
         New-Item -ItemType Directory -Path $StartMenuDir -Force | Out-Null
@@ -113,7 +160,7 @@ try {
     }
 
     Write-Step "HoryNotes instalado."
-    Write-Step "Abra pelo atalho na área de trabalho ou no menu Iniciar."
+    Write-Step "Abra pelo atalho na area de trabalho ou no menu Iniciar."
 }
 finally {
     if ($TempDir -and (Test-Path $TempDir)) {
