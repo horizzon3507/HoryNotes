@@ -31,6 +31,22 @@ No Windows, use `run.bat` (Prompt de Comando ou duplo clique) ou direto:
 py -3 horyhours_notes.py
 ```
 
+## Instalar
+
+No Linux, instala em `~/.local/share/horynotes`, cria o comando `horynotes`,
+instala os ícones e atualiza `~/.local/share/applications/horynotes.desktop`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install.sh | bash
+```
+
+No Windows (PowerShell), instala em `%LOCALAPPDATA%\HoryNotes`, instala o
+ícone e cria atalhos no Menu Iniciar e na Área de Trabalho:
+
+```powershell
+irm https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install.ps1 | iex
+```
+
 Em sessões Wayland com XWayland disponível, o app usa XWayland automaticamente
 para que o modo sempre no topo, o arraste da bolinha e o atalho global possam
 funcionar. Para voltar ao backend Wayland nativo, use
@@ -97,6 +113,7 @@ A marca fica em [`assets/`](assets/):
 | [`HoryNotes-Logo.svg`](assets/HoryNotes-Logo.svg) | só a marca: hexágono + estrela (356×394) |
 | [`HoryNotes-Wordmark.svg`](assets/HoryNotes-Wordmark.svg) | só o texto `HORY NOTES` (850×326) |
 | [`HoryNotes-Icon.svg`](assets/HoryNotes-Icon.svg) | ícone quadrado (434×434), para avatar |
+| [`HoryNotes-Icon.ico`](assets/HoryNotes-Icon.ico) | ícone 256×256 para atalhos do Windows |
 | [`HoryNotes-Identity-Preview.png`](assets/HoryNotes-Identity-Preview.png) | prévia das quatro variações |
 
 Hexágono, estrela e wordmark em khaki `#A99A7A`, na família visual do HoryTools.
