@@ -68,7 +68,7 @@ from PyQt6.QtWidgets import (
 
 
 APP_NAME = "HoryNotes"
-APP_VERSION = "0.5"
+APP_VERSION = "0.6"
 ORGANIZATION = "HoryHours"  # Keep existing QSettings data under its original vendor name.
 SETTINGS_APP_NAME = "HoryHours Notes"
 APP_ICON_PATH = os.path.join(
