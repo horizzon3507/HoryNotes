@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -205,6 +206,378 @@ TASKS_BY_MAP = {
 }
 
 
+APP_LANGUAGES = ("en", "pt", "es")
+DEFAULT_LANGUAGE = "en"
+LANGUAGE_SETTING = "language"
+
+_UI_STRINGS = (
+    ('brand_symbol', 'HoryNotes symbol', 'Símbolo HoryNotes', 'Símbolo de HoryNotes'),
+    ('heading_tooltip', 'Triple-click toggles Alt+Tab • Ctrl+Alt+Shift+H', '3 cliques alternam o Alt+Tab • Ctrl+Alt+Shift+H', '3 clics alternan el Alt+Tab • Ctrl+Alt+Shift+H'),
+    ('minimize_tip', 'Collapse to the bubble', 'Encolher para a bolinha', 'Contraer a la burbuja'),
+    ('minimize_a11y', 'Collapse note', 'Encolher nota', 'Contraer nota'),
+    ('done_text', 'Done', 'Concluído', 'Listo'),
+    ('done_tip', 'Archive note and start a new one', 'Arquivar nota e iniciar outra', 'Archivar nota e iniciar otra'),
+    ('done_a11y', "Archive this match's note", 'Arquivar a nota desta partida', 'Archivar la nota de esta partida'),
+    ('menu_tip', 'History, tasks and language', 'Histórico, tarefas e idioma', 'Historial, tareas e idioma'),
+    ('menu_a11y', 'Open menu', 'Abrir menu', 'Abrir menú'),
+    ('menu_history', 'Match history', 'Histórico de partidas', 'Historial de partidas'),
+    ('menu_tasks', 'Tasks', 'Tarefas', 'Tareas'),
+    ('menu_open_hn', 'Open .hn...', 'Abrir .hn...', 'Abrir .hn...'),
+    ('menu_language', 'Language', 'Idioma', 'Idioma'),
+    ('back_tip', 'Back to notes', 'Voltar para as notas', 'Volver a las notas'),
+    ('back_a11y', 'Back to notes', 'Voltar para as notas', 'Volver a las notas'),
+    ('close_tip', 'Quit', 'Sair', 'Salir'),
+    ('close_a11y', 'Quit HoryNotes', 'Sair do HoryNotes', 'Salir de HoryNotes'),
+    ('editor_placeholder', 'e.g. impostor in Electrical at 21:14', 'Ex.: impostor na elétrica às 21:14', 'Ej.: impostor en Electricidad a las 21:14'),
+    ('bubble_open_tip', 'Open quick note', 'Abrir nota rápida', 'Abrir nota rápida'),
+    ('bubble_active_tip', 'Match in progress — open note', 'Partida em andamento — abrir nota', 'Partida en curso — abrir nota'),
+    ('bubble_a11y', 'Open HoryNotes', 'Abrir HoryNotes', 'Abrir HoryNotes'),
+    ('bubble_a11y_active', 'Open HoryNotes — match in progress', 'Abrir HoryNotes — partida em andamento', 'Abrir HoryNotes — partida en curso'),
+    ('resize_tip', 'Resize note (arrow keys when focused)', 'Redimensionar nota (setas quando em foco)', 'Redimensionar nota (flechas cuando está enfocada)'),
+    ('resize_a11y', 'Resize note', 'Redimensionar nota', 'Redimensionar nota'),
+    ('feedback_nothing', 'Nothing to archive', 'Nada para arquivar', 'Nada que archivar'),
+    ('feedback_saved', 'Saved', 'Salvo', 'Guardado'),
+    ('feedback_archived', 'Note archived', 'Nota arquivada', 'Nota archivada'),
+    ('tasks_title', 'Tasks', 'Tarefas', 'Tareas'),
+    ('tasks_subtitle', 'Quick guide', 'Guia rápido', 'Guía rápida'),
+    ('tasks_subtitle_map', 'Quick guide • {map}', 'Guia rápido • {map}', 'Guía rápida • {map}'),
+    ('tasks_map_tip', 'Choose map', 'Escolher mapa', 'Elegir mapa'),
+    ('tasks_map_a11y', 'Choose Among Us map', 'Escolher mapa de Among Us', 'Elegir mapa de Among Us'),
+    ('tasks_category', 'Category', 'Categoria', 'Categoría'),
+    ('tasks_room', 'By room', 'Por sala', 'Por sala'),
+    ('tasks_room_tip', 'View tasks by room', 'Ver tarefas por sala', 'Ver tareas por sala'),
+    ('tasks_room_disabled_tip', 'By room is available on The Skeld', 'Por sala disponível no The Skeld', 'Por sala disponible en The Skeld'),
+    ('history_title', 'Match history', 'Histórico de partidas', 'Historial de partidas'),
+    ('history_count_one', '{count} match stored', '{count} partida armazenada', '{count} partida guardada'),
+    ('history_count_many', '{count} matches stored', '{count} partidas armazenadas', '{count} partidas guardadas'),
+    ('history_empty_subtitle', 'No matches recorded yet', 'Nenhuma partida registrada ainda', 'Aún no hay partidas registradas'),
+    ('history_empty_body', 'When a match ends, click Done to archive the current note.', 'Ao terminar uma partida, clique em Concluído para arquivar a nota atual.', 'Al terminar una partida, haz clic en Listo para archivar la nota actual.'),
+    ('history_export_all', 'Export all', 'Exportar tudo', 'Exportar todo'),
+    ('history_export_all_tip', 'Export every match to one .zip file (.txt and .hn)', 'Exportar todas as partidas em um arquivo .zip (.txt e .hn)', 'Exportar todas las partidas en un archivo .zip (.txt y .hn)'),
+    ('history_export_all_a11y', 'Export all matches to a ZIP file', 'Exportar todas as partidas em arquivo ZIP', 'Exportar todas las partidas en un archivo ZIP'),
+    ('history_load_more', 'Load more', 'Carregar mais', 'Cargar más'),
+    ('history_load_more_remaining', 'Load more ({remaining} left)', 'Carregar mais ({remaining} restantes)', 'Cargar más ({remaining} restantes)'),
+    ('history_load_more_tip', 'Show more matches from history', 'Mostrar mais partidas do histórico', 'Mostrar más partidas del historial'),
+    ('history_load_more_a11y', 'Load more matches', 'Carregar mais partidas', 'Cargar más partidas'),
+    ('history_export_txt', 'Export .txt', 'Exportar .txt', 'Exportar .txt'),
+    ('history_export_txt_tip', 'Export this note as a text file', 'Exportar esta nota como arquivo de texto', 'Exportar esta nota como archivo de texto'),
+    ('history_view_hn', 'View .hn', 'Ver .hn', 'Ver .hn'),
+    ('history_view_hn_tip', "View this match's .hn log", 'Visualizar o registro .hn desta partida', 'Ver el registro .hn de esta partida'),
+    ('history_view_hn_a11y', "View this match's .hn log", 'Visualizar registro .hn desta partida', 'Ver registro .hn de esta partida'),
+    ('history_export_hn', 'Export .hn', 'Exportar .hn', 'Exportar .hn'),
+    ('history_export_hn_tip', "Export this match's typing log", 'Exportar o registro de digitação desta partida', 'Exportar el registro de escritura de esta partida'),
+    ('history_export_hn_a11y', "Export this match's .hn log", 'Exportar o registro .hn desta partida', 'Exportar el registro .hn de esta partida'),
+    ('history_remove', 'Remove', 'Remover', 'Eliminar'),
+    ('history_remove_tip', 'Remove this match from history', 'Remover esta partida do histórico', 'Eliminar esta partida del historial'),
+    ('history_remove_title', 'Remove match?', 'Remover partida?', '¿Eliminar partida?'),
+    ('history_remove_body', "This note will be removed from local history and can't be recovered.", 'Esta nota será removida do histórico local e não poderá ser recuperada.', 'Esta nota se eliminará del historial local y no se podrá recuperar.'),
+    ('history_cancel', 'Cancel', 'Cancelar', 'Cancelar'),
+    ('history_export_dialog_title', 'Export match note', 'Exportar nota da partida', 'Exportar nota de la partida'),
+    ('history_export_filter', 'Text file (*.txt)', 'Arquivo de texto (*.txt)', 'Archivo de texto (*.txt)'),
+    ('history_export_hn_dialog_title', 'Export .hn log', 'Exportar registro .hn', 'Exportar registro .hn'),
+    ('history_export_hn_filter', 'HoryNotes log (*.hn)', 'Registro HoryNotes (*.hn)', 'Registro de HoryNotes (*.hn)'),
+    ('history_export_all_dialog_title', 'Export all matches', 'Exportar todas as partidas', 'Exportar todas las partidas'),
+    ('history_export_all_zip_name', 'horynotes-matches.zip', 'horynotes-partidas.zip', 'horynotes-partidas.zip'),
+    ('history_export_zip_filter', 'ZIP file (*.zip)', 'Arquivo ZIP (*.zip)', 'Archivo ZIP (*.zip)'),
+    ('export_basename', 'horynotes-match', 'horynotes-partida', 'horynotes-partida'),
+    ('export_text_header', 'HoryNotes — match', 'HoryNotes — partida', 'HoryNotes — partida'),
+    ('export_text_date', 'Date', 'Data', 'Fecha'),
+    ('error_export_title', "Couldn't export the file", 'Não foi possível exportar', 'No se pudo exportar'),
+    ('error_export_body', 'Check the folder permissions and try again.', 'Verifique as permissões da pasta e tente novamente.', 'Revisa los permisos de la carpeta e inténtalo de nuevo.'),
+    ('error_open_title', "Couldn't open the file", 'Não foi possível abrir', 'No se pudo abrir'),
+    ('error_open_body', 'Check that the file exists and is readable, then try again.', 'Verifique se o arquivo existe e pode ser lido e tente novamente.', 'Comprueba que el archivo exista y se pueda leer e inténtalo de nuevo.'),
+    ('open_hn_dialog_title', 'Open .hn log', 'Abrir registro .hn', 'Abrir registro .hn'),
+    ('open_hn_filter', 'HoryNotes log (*.hn);;All files (*)', 'Registro HoryNotes (*.hn);;Todos os arquivos (*)', 'Registro de HoryNotes (*.hn);;Todos los archivos (*)'),
+    ('hn_title', '.hn log', 'Registro .hn', 'Registro .hn'),
+    ('hn_legacy', 'Legacy format', 'Formato antigo', 'Formato antiguo'),
+    ('hn_duration', 'Duration {time}', 'Duração {time}', 'Duración {time}'),
+    ('hn_play', 'Play', 'Reproduzir', 'Reproducir'),
+    ('hn_play_a11y', 'Play .hn log', 'Reproduzir registro .hn', 'Reproducir registro .hn'),
+    ('hn_pause_a11y', 'Pause .hn log', 'Pausar registro .hn', 'Pausar registro .hn'),
+    ('hn_pause', 'Pause', 'Pausar', 'Pausar'),
+    ('hn_speed', 'Playback speed', 'Velocidade da reprodução', 'Velocidad de reproducción'),
+    ('hn_progress_tip', 'Log position', 'Posição do registro', 'Posición del registro'),
+    ('hn_progress_a11y', 'Position in the .hn log', 'Posição do registro .hn', 'Posición del registro .hn'),
+)
+
+UI_STRINGS = {
+    key: {"en": en, "pt": pt, "es": es} for key, en, pt, es in _UI_STRINGS
+}
+
+TASK_TEXT_EN = {
+    'Longas': 'Long',
+    'Comuns': 'Common',
+    'Curtas': 'Short',
+    '6 tarefas em várias etapas': '6 multi-step tasks',
+    'Todos recebem quando esta categoria está ativa': 'Everyone gets these when this category is active',
+    '10 tarefas de conclusão rápida': '10 quick tasks',
+    'Administração': 'Admin',
+    'Armas': 'Weapons',
+    'Cafeteria': 'Cafeteria',
+    'Depósito': 'Storage',
+    'Elétrica': 'Electrical',
+    'Escudos': 'Shields',
+    'MedBay': 'MedBay',
+    'Motores': 'Engines',
+    'Navegação': 'Navigation',
+    'O2': 'O2',
+    'Reator': 'Reactor',
+    'Comum': 'Common',
+    'Curta': 'Short',
+    'Longa': 'Long',
+    'Curta • visual': 'Short • visual',
+    'Longa • visual': 'Long • visual',
+    'Abastecer motores': 'Fuel Engines',
+    'Abrir canais de água': 'Open Waterways',
+    'Ajudar critter': 'Help Critter',
+    'Alinhar saída do motor': 'Align Engine Output',
+    'Alinhar telescópio': 'Align Telescope',
+    'Assar marshmallow': 'Roast Marshmallow',
+    'Ativar escudos': 'Prime Shields',
+    'Calibrar distribuidor': 'Calibrate Distributor',
+    'Coletar amostras': 'Collect Samples',
+    'Coletar conchas': 'Collect Seashells',
+    'Comprar bebida': 'Buy Beverage',
+    'Consertar antena': 'Fix Antenna',
+    'Consertar chuveiro': 'Fix Shower',
+    'Consertar fiação': 'Fix Wiring',
+    'Consertar nó climático (CA, MLG)': 'Fix Weather Node (CA, MLG)',
+    'Consertar nó climático (TB, IRO, PD, GI)': 'Fix Weather Node (TB, IRO, PD, GI)',
+    'Construir castelo de areia': 'Build Sandcastle',
+    'Cozinhar peixe': 'Cook Fish',
+    'Desbloquear cofre': 'Unlock Safe',
+    'Desbloquear manifolds': 'Unlock Manifolds',
+    'Descontaminar': 'Decontaminate',
+    'Destruir asteroides': 'Clear Asteroids',
+    'Desviar energia': 'Divert Power',
+    'Desviar energia (Laboratório)': 'Divert Power (Laboratory)',
+    'Desviar energia (fora do Laboratório)': 'Divert Power (outside Laboratory)',
+    'Encher recipientes': 'Fill Canisters',
+    'Encontrar sinal': 'Find Signal',
+    'Enviar dados': 'Upload Data',
+    'Enviar escaneamento': 'Submit Scan',
+    'Escanear cartão de embarque': 'Scan Boarding Pass',
+    'Estabilizar direção': 'Stabilize Steering',
+    'Esvaziar lixo': 'Empty Garbage',
+    'Executar diagnóstico': 'Run Diagnostics',
+    'Extrair combustível': 'Extract Fuel',
+    'Girar gerador': 'Crank Generator',
+    'Guardar artefatos': 'Store Artifacts',
+    'Guardar pistolas': 'Store Pistols',
+    'Guardar rifles': 'Store Rifles',
+    'Iniciar reator': 'Start Reactor',
+    'Iniciar ventiladores': 'Start Fans',
+    'Inserir chaves': 'Insert Keys',
+    'Inserir código de identificação': 'Insert ID Code',
+    'Inspecionar amostra': 'Inspect Sample',
+    'Içar suprimentos': 'Hoist Supplies',
+    'Jogar videogame': 'Play Video Game',
+    'Lançar frisbee': 'Throw Frisbee',
+    'Levantar pesos': 'Lift Weights',
+    'Limpar banheiro': 'Clean Toilet',
+    'Limpar filtro de O2': 'Clean O2 Filter',
+    'Limpar ventilação': 'Clean Vent',
+    'Medir clima': 'Measure Weather',
+    'Minerar minérios': 'Mine Ores',
+    'Monitorar cogumelo': 'Monitor Mushroom',
+    'Monitorar árvore': 'Monitor Tree',
+    'Montar artefato': 'Assemble Artifact',
+    'Montar hambúrguer': 'Assemble Burger',
+    'Organizar amostras': 'Sort Samples',
+    'Organizar registros': 'Sort Records',
+    'Passar o cartão': 'Swipe Card',
+    'Pegar toalhas': 'Pick Up Towels',
+    'Polir gema': 'Polish Gem',
+    'Polir rubi': 'Polish Ruby',
+    'Preparar vegetais': 'Prepare Vegetables',
+    'Processar dados': 'Process Data',
+    'Rebobinar fitas': 'Rewind Tapes',
+    'Regar plantas': 'Water Plants',
+    'Registrar temperatura': 'Record Temperature',
+    'Reiniciar Wi‑Fi': 'Reset Wi-Fi',
+    'Reiniciar disjuntores': 'Reset Breakers',
+    'Reparar broca': 'Repair Drill',
+    'Revelar fotos': 'Develop Photos',
+    'Traçar rota': 'Chart Course',
+    'Trocar jarro de água': 'Replace Water Jug',
+    'Trocar peças': 'Replace Parts',
+    'Vestir manequim': 'Dress Mannequin',
+    '3 painéis, na ordem indicada': '3 panels, in the shown order',
+    'Armas • tarefa visual': 'Weapons • visual task',
+    'Cafeteria ou O2 → Depósito': 'Cafeteria or O2 → Storage',
+    'Depósito → motor superior/inferior': 'Storage → upper/lower engine',
+    'Elétrica → um dos sistemas': 'Electrical → one of the systems',
+    'Escudos • tarefa visual': 'Shields • visual task',
+    'MedBay • tarefa visual': 'MedBay • visual task',
+    'MedBay; aguarde a análise': 'MedBay; wait for the analysis',
+    'Motor superior → motor inferior': 'Upper Engine → Lower Engine',
+    'um sistema → Administração': 'one system → Admin',
+}
+
+TASK_TEXT_ES = {
+    'Longas': 'Largas',
+    'Comuns': 'Comunes',
+    'Curtas': 'Cortas',
+    '6 tarefas em várias etapas': '6 tareas de varios pasos',
+    'Todos recebem quando esta categoria está ativa': 'Todos las reciben cuando esta categoría está activa',
+    '10 tarefas de conclusão rápida': '10 tareas rápidas',
+    'Administração': 'Administración',
+    'Armas': 'Armas',
+    'Cafeteria': 'Cafetería',
+    'Depósito': 'Almacén',
+    'Elétrica': 'Electricidad',
+    'Escudos': 'Escudos',
+    'MedBay': 'MedBay',
+    'Motores': 'Motores',
+    'Navegação': 'Navegación',
+    'O2': 'O2',
+    'Reator': 'Reactor',
+    'Comum': 'Común',
+    'Curta': 'Corta',
+    'Longa': 'Larga',
+    'Curta • visual': 'Corta • visual',
+    'Longa • visual': 'Larga • visual',
+    'Abastecer motores': 'Llenar motores',
+    'Abrir canais de água': 'Abrir conductos de agua',
+    'Ajudar critter': 'Ayudar a la criatura',
+    'Alinhar saída do motor': 'Alinear salida del motor',
+    'Alinhar telescópio': 'Alinear telescopio',
+    'Assar marshmallow': 'Asar malvavisco',
+    'Ativar escudos': 'Activar escudos',
+    'Calibrar distribuidor': 'Calibrar distribuidor',
+    'Coletar amostras': 'Recoger muestras',
+    'Coletar conchas': 'Recoger conchas',
+    'Comprar bebida': 'Comprar bebida',
+    'Consertar antena': 'Arreglar antena',
+    'Consertar chuveiro': 'Arreglar ducha',
+    'Consertar fiação': 'Arreglar cableado',
+    'Consertar nó climático (CA, MLG)': 'Arreglar nodo climático (CA, MLG)',
+    'Consertar nó climático (TB, IRO, PD, GI)': 'Arreglar nodo climático (TB, IRO, PD, GI)',
+    'Construir castelo de areia': 'Construir castillo de arena',
+    'Cozinhar peixe': 'Cocinar pescado',
+    'Desbloquear cofre': 'Abrir caja fuerte',
+    'Desbloquear manifolds': 'Desbloquear colectores',
+    'Descontaminar': 'Descontaminar',
+    'Destruir asteroides': 'Destruir asteroides',
+    'Desviar energia': 'Desviar energía',
+    'Desviar energia (Laboratório)': 'Desviar energía (Laboratorio)',
+    'Desviar energia (fora do Laboratório)': 'Desviar energía (fuera del laboratorio)',
+    'Encher recipientes': 'Llenar contenedores',
+    'Encontrar sinal': 'Encontrar señal',
+    'Enviar dados': 'Subir datos',
+    'Enviar escaneamento': 'Enviar escaneo',
+    'Escanear cartão de embarque': 'Escanear tarjeta de embarque',
+    'Estabilizar direção': 'Estabilizar dirección',
+    'Esvaziar lixo': 'Vaciar basura',
+    'Executar diagnóstico': 'Ejecutar diagnóstico',
+    'Extrair combustível': 'Extraer combustible',
+    'Girar gerador': 'Girar generador',
+    'Guardar artefatos': 'Guardar artefactos',
+    'Guardar pistolas': 'Guardar pistolas',
+    'Guardar rifles': 'Guardar rifles',
+    'Iniciar reator': 'Iniciar reactor',
+    'Iniciar ventiladores': 'Encender ventiladores',
+    'Inserir chaves': 'Insertar llaves',
+    'Inserir código de identificação': 'Insertar código de identificación',
+    'Inspecionar amostra': 'Inspeccionar muestra',
+    'Içar suprimentos': 'Izar suministros',
+    'Jogar videogame': 'Jugar videojuego',
+    'Lançar frisbee': 'Lanzar frisbee',
+    'Levantar pesos': 'Levantar pesas',
+    'Limpar banheiro': 'Limpiar baño',
+    'Limpar filtro de O2': 'Limpiar filtro de O2',
+    'Limpar ventilação': 'Limpiar ventilación',
+    'Medir clima': 'Medir clima',
+    'Minerar minérios': 'Minar minerales',
+    'Monitorar cogumelo': 'Monitorear hongo',
+    'Monitorar árvore': 'Monitorear árbol',
+    'Montar artefato': 'Ensamblar artefacto',
+    'Montar hambúrguer': 'Armar hamburguesa',
+    'Organizar amostras': 'Organizar muestras',
+    'Organizar registros': 'Organizar registros',
+    'Passar o cartão': 'Pasar la tarjeta',
+    'Pegar toalhas': 'Recoger toallas',
+    'Polir gema': 'Pulir gema',
+    'Polir rubi': 'Pulir rubí',
+    'Preparar vegetais': 'Preparar verduras',
+    'Processar dados': 'Procesar datos',
+    'Rebobinar fitas': 'Rebobinar cintas',
+    'Regar plantas': 'Regar plantas',
+    'Registrar temperatura': 'Registrar temperatura',
+    'Reiniciar Wi‑Fi': 'Reiniciar Wi-Fi',
+    'Reiniciar disjuntores': 'Reiniciar interruptores',
+    'Reparar broca': 'Reparar taladro',
+    'Revelar fotos': 'Revelar fotos',
+    'Traçar rota': 'Trazar rumbo',
+    'Trocar jarro de água': 'Cambiar garrafón de agua',
+    'Trocar peças': 'Reemplazar piezas',
+    'Vestir manequim': 'Vestir maniquí',
+    '3 painéis, na ordem indicada': '3 paneles, en el orden indicado',
+    'Armas • tarefa visual': 'Armas • tarea visual',
+    'Cafeteria ou O2 → Depósito': 'Cafetería u O2 → Almacén',
+    'Depósito → motor superior/inferior': 'Almacén → motor superior/inferior',
+    'Elétrica → um dos sistemas': 'Electricidad → uno de los sistemas',
+    'Escudos • tarefa visual': 'Escudos • tarea visual',
+    'MedBay • tarefa visual': 'MedBay • tarea visual',
+    'MedBay; aguarde a análise': 'MedBay; espera el análisis',
+    'Motor superior → motor inferior': 'Motor superior → motor inferior',
+    'um sistema → Administração': 'un sistema → Administración',
+}
+
+TASK_TEXT = {"en": TASK_TEXT_EN, "es": TASK_TEXT_ES}
+
+_LANGUAGE = "pt"
+
+
+def _normalize_language(code: Optional[str]) -> str:
+    if not code:
+        return ""
+    base = str(code).replace("_", "-").split("-", 1)[0].lower()
+    return base if base in APP_LANGUAGES else ""
+
+
+def _load_language(settings: QSettings) -> str:
+    saved = settings.value(LANGUAGE_SETTING)
+    return _normalize_language(saved if isinstance(saved, str) else "") or "pt"
+
+
+def _set_language(code: str) -> None:
+    global _LANGUAGE
+    normalized = _normalize_language(code)
+    if normalized:
+        _LANGUAGE = normalized
+
+
+def _t(key: str, **kwargs) -> str:
+    entry = UI_STRINGS.get(key)
+    if entry is None:
+        return key
+    text = entry.get(_LANGUAGE) or entry[DEFAULT_LANGUAGE]
+    return text.format(**kwargs) if kwargs else text
+
+
+def _localize_task_text(text: str) -> str:
+    if _LANGUAGE == "pt" or not text:
+        return text
+    table = TASK_TEXT.get(_LANGUAGE, {})
+    if text in table:
+        return table[text]
+    match = re.fullmatch(r"(\d+) tarefas?( compartilhadas)?", text)
+    if match is None:
+        return text
+    count = int(match.group(1))
+    shared = bool(match.group(2))
+    plural = "" if count == 1 else "s"
+    if _LANGUAGE == "en":
+        return f"{count} shared task{plural}" if shared else f"{count} task{plural}"
+    return f"{count} tarea{plural} compartida{plural}" if shared else f"{count} tarea{plural}"
+
+
+def _format_saved_at(moment: datetime) -> str:
+    pattern = "%m/%d/%Y • %H:%M" if _LANGUAGE == "en" else "%d/%m/%Y • %H:%M"
+    return moment.strftime(pattern)
+
+
 def _reduced_motion_requested() -> bool:
     """Honor the desktop equivalent of prefers-reduced-motion when available."""
     return os.environ.get("HORYHOURS_REDUCED_MOTION", "").lower() in {
@@ -227,14 +600,17 @@ def _ui_font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
 
 
 def _history_entry_text(entry: dict[str, str]) -> str:
-    return f"HoryNotes — partida\nData: {entry['savedAt']}\n\n{entry['note']}\n"
+    return (
+        f"{_t('export_text_header')}\n"
+        f"{_t('export_text_date')}: {entry['savedAt']}\n\n{entry['note']}\n"
+    )
 
 
 def _history_entry_basename(entry: dict[str, str], index: int) -> str:
     safe_date = "".join(
         character if character.isalnum() else "-" for character in entry["savedAt"]
     ).strip("-")
-    return f"horynotes-partida-{index + 1:03d}-{safe_date}"
+    return f"{_t('export_basename')}-{index + 1:03d}-{safe_date}"
 
 
 def _history_entry_filename(entry: dict[str, str], index: int) -> str:
@@ -723,18 +1099,22 @@ class Bubble(DragSurface):
         self.setObjectName("bubble")
         self.setFixedSize(BUBBLE_SIZE, BUBBLE_SIZE)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip("Abrir nota rápida")
-        self.setAccessibleName("Abrir HoryNotes")
         self._press_position: Optional[QPoint] = None
         self._did_drag = False
         self._pressed_visual = False
         self._hovered = False
         self._has_active_note = False
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        active = self._has_active_note
+        self.setToolTip(_t("bubble_active_tip") if active else _t("bubble_open_tip"))
+        self.setAccessibleName(_t("bubble_a11y_active") if active else _t("bubble_a11y"))
 
     def set_has_active_note(self, active: bool) -> None:
         if self._has_active_note != active:
             self._has_active_note = active
-            self.setToolTip("Partida em andamento — abrir nota" if active else "Abrir nota rápida")
+            self.retranslate()
             self.update()
 
     def enterEvent(self, event) -> None:  # noqa: N802 - Qt API
@@ -830,8 +1210,11 @@ class ResizeHandle(QWidget):
         self._manual_geometry: Optional[QRect] = None
         self.setFixedSize(18, 18)
         self.setCursor(Qt.CursorShape.SizeFDiagCursor)
-        self.setToolTip("Redimensionar nota")
-        self.setAccessibleName("Redimensionar nota")
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.setToolTip(_t("resize_tip"))
+        self.setAccessibleName(_t("resize_a11y"))
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
         if event.button() != Qt.MouseButton.LeftButton or self._note._animating:
@@ -893,10 +1276,10 @@ class SkeldTasksPanel(QWidget):
         header.setSpacing(8)
         title_box = QVBoxLayout()
         title_box.setSpacing(2)
-        self.tasks_title = QLabel("Tarefas", self)
+        self.tasks_title = QLabel(self)
         self.tasks_title.setObjectName("tasks-title")
         self.tasks_title.setFont(_ui_font(15, QFont.Weight.DemiBold))
-        self.tasks_subtitle = QLabel("Guia rápido em português", self)
+        self.tasks_subtitle = QLabel(self)
         self.tasks_subtitle.setObjectName("tasks-subtitle")
         title_box.addWidget(self.tasks_title)
         title_box.addWidget(self.tasks_subtitle)
@@ -910,8 +1293,6 @@ class SkeldTasksPanel(QWidget):
 
         self.map_selector = QComboBox(self)
         self.map_selector.setObjectName("map-selector")
-        self.map_selector.setToolTip("Escolher mapa")
-        self.map_selector.setAccessibleName("Escolher mapa de Among Us")
         self.map_selector.addItems(TASKS_BY_MAP.keys())
         self.map_selector.setCurrentText("The Skeld")
         self.map_selector.currentTextChanged.connect(self._set_map)
@@ -924,14 +1305,12 @@ class SkeldTasksPanel(QWidget):
         switcher_layout.setSpacing(3)
         self.category_view = QToolButton(view_switcher)
         self.category_view.setObjectName("task-view-button")
-        self.category_view.setText("Categoria")
         self.category_view.setCheckable(True)
         self.category_view.setChecked(True)
         self.category_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.category_view.clicked.connect(lambda: self._set_view("category"))
         self.room_view = QToolButton(view_switcher)
         self.room_view.setObjectName("task-view-button")
-        self.room_view.setText("Por sala")
         self.room_view.setCheckable(True)
         self.room_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.room_view.clicked.connect(lambda: self._set_view("room"))
@@ -954,6 +1333,27 @@ class SkeldTasksPanel(QWidget):
         self._render_sections()
         scroll.setWidget(content)
         outer.addWidget(scroll, 1)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.tasks_title.setText(_t("tasks_title"))
+        self.map_selector.setToolTip(_t("tasks_map_tip"))
+        self.map_selector.setAccessibleName(_t("tasks_map_a11y"))
+        self.category_view.setText(_t("tasks_category"))
+        self.room_view.setText(_t("tasks_room"))
+        self._update_subtitle()
+        self._update_room_view_state()
+        self._render_sections()
+
+    def _update_subtitle(self) -> None:
+        self.tasks_subtitle.setText(_t("tasks_subtitle_map", map=self._map_name))
+
+    def _update_room_view_state(self) -> None:
+        is_skeld = self._map_name == "The Skeld"
+        self.room_view.setEnabled(is_skeld)
+        self.room_view.setToolTip(
+            _t("tasks_room_tip") if is_skeld else _t("tasks_room_disabled_tip")
+        )
 
     def _set_view(self, mode: str) -> None:
         if self._view_mode == mode:
@@ -967,10 +1367,9 @@ class SkeldTasksPanel(QWidget):
 
     def _set_map(self, map_name: str) -> None:
         self._map_name = map_name
-        self.tasks_subtitle.setText(f"Guia rápido • {map_name}")
+        self._update_subtitle()
         is_skeld = map_name == "The Skeld"
-        self.room_view.setEnabled(is_skeld)
-        self.room_view.setToolTip("Ver tarefas por sala" if is_skeld else "Por sala disponível no The Skeld")
+        self._update_room_view_state()
         if not is_skeld and self._view_mode == "room":
             self._view_mode = "category"
             self.category_view.setChecked(True)
@@ -996,10 +1395,10 @@ class SkeldTasksPanel(QWidget):
             section_header = QHBoxLayout()
             section_header.setContentsMargins(0, 0, 0, 2)
             section_header.setSpacing(8)
-            section_title = QLabel(title_text, section)
+            section_title = QLabel(_localize_task_text(title_text), section)
             section_title.setObjectName("task-section-title")
             section_title.setFont(_ui_font(10, QFont.Weight.DemiBold))
-            section_detail = QLabel(detail, section)
+            section_detail = QLabel(_localize_task_text(detail), section)
             section_detail.setObjectName("task-section-detail")
             section_detail.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             section_header.addWidget(section_title)
@@ -1007,9 +1406,9 @@ class SkeldTasksPanel(QWidget):
             section_header.addWidget(section_detail)
             section_layout.addLayout(section_header)
             for task_name, location in tasks:
-                task_text = f"<span>•</span> <b>{task_name}</b>"
+                task_text = f"<span>•</span> <b>{_localize_task_text(task_name)}</b>"
                 if location:
-                    task_text += f" <em>— {location}</em>"
+                    task_text += f" <em>— {_localize_task_text(location)}</em>"
                 task = QLabel(task_text, section)
                 task.setObjectName("task-row")
                 task.setTextFormat(Qt.TextFormat.RichText)
@@ -1043,20 +1442,17 @@ class MatchHistoryPanel(QWidget):
         header.setContentsMargins(2, 0, 2, 0)
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        title = QLabel("Histórico de partidas", self)
-        title.setObjectName("history-title")
-        title.setFont(_ui_font(14, QFont.Weight.DemiBold))
+        self.title_label = QLabel(self)
+        self.title_label.setObjectName("history-title")
+        self.title_label.setFont(_ui_font(14, QFont.Weight.DemiBold))
         self.history_subtitle = QLabel(self)
         self.history_subtitle.setObjectName("history-subtitle")
-        title_box.addWidget(title)
+        title_box.addWidget(self.title_label)
         title_box.addWidget(self.history_subtitle)
         header.addLayout(title_box)
         header.addStretch(1)
         export_all = QToolButton(self)
         export_all.setObjectName("history-export-all-button")
-        export_all.setText("Exportar tudo")
-        export_all.setToolTip("Exportar todas as partidas em um arquivo .zip (.txt e .hn)")
-        export_all.setAccessibleName("Exportar todas as partidas em arquivo ZIP")
         export_all.clicked.connect(lambda: self._export_all(self._entries))
         self.export_all_button = export_all
         header.addWidget(export_all)
@@ -1075,14 +1471,21 @@ class MatchHistoryPanel(QWidget):
         outer.addWidget(scroll, 1)
         self.load_more_button = QToolButton(self)
         self.load_more_button.setObjectName("history-more-button")
-        self.load_more_button.setText("Carregar mais")
-        self.load_more_button.setToolTip("Mostrar mais partidas do histórico")
-        self.load_more_button.setAccessibleName("Carregar mais partidas")
         self.load_more_button.clicked.connect(self._load_more)
         self.load_more_button.setVisible(False)
         outer.addWidget(self.load_more_button)
         self._rendered = 0
         self._render_entries()
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.title_label.setText(_t("history_title"))
+        self.export_all_button.setText(_t("history_export_all"))
+        self.export_all_button.setToolTip(_t("history_export_all_tip"))
+        self.export_all_button.setAccessibleName(_t("history_export_all_a11y"))
+        self.load_more_button.setToolTip(_t("history_load_more_tip"))
+        self.load_more_button.setAccessibleName(_t("history_load_more_a11y"))
+        self._render_entries(limit=max(HISTORY_PAGE_SIZE, self._rendered))
 
     def set_entries(self, entries: list[dict[str, str]]) -> None:
         self._entries = list(entries)
@@ -1098,14 +1501,13 @@ class MatchHistoryPanel(QWidget):
         self._clear_records()
         if self._entries:
             count = len(self._entries)
-            self.history_subtitle.setText(
-                f"{count} partida armazenada" if count == 1 else f"{count} partidas armazenadas"
-            )
+            key = "history_count_one" if count == 1 else "history_count_many"
+            self.history_subtitle.setText(_t(key, count=count))
             self._rendered = 0
             self._append_cards(limit if limit is not None else HISTORY_PAGE_SIZE)
         else:
-            self.history_subtitle.setText("Nenhuma partida registrada ainda")
-            empty = QLabel("Ao terminar uma partida, clique em Concluído para arquivar a nota atual.", self)
+            self.history_subtitle.setText(_t("history_empty_subtitle"))
+            empty = QLabel(_t("history_empty_body"), self)
             empty.setObjectName("history-empty")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setWordWrap(True)
@@ -1128,7 +1530,11 @@ class MatchHistoryPanel(QWidget):
         remaining = len(self._entries) - self._rendered
         self.load_more_button.setVisible(remaining > 0)
         if remaining > 0:
-            self.load_more_button.setText(f"Carregar mais ({remaining} restantes)")
+            self.load_more_button.setText(
+                _t("history_load_more_remaining", remaining=remaining)
+            )
+        else:
+            self.load_more_button.setText(_t("history_load_more"))
 
     def _load_more(self) -> None:
         self._append_cards(HISTORY_PAGE_SIZE)
@@ -1167,8 +1573,8 @@ class MatchHistoryPanel(QWidget):
         actions.setSpacing(5)
         export = QToolButton(card)
         export.setObjectName("history-export-button")
-        export.setText("Exportar .txt")
-        export.setToolTip("Exportar esta nota como arquivo de texto")
+        export.setText(_t("history_export_txt"))
+        export.setToolTip(_t("history_export_txt_tip"))
         export.clicked.connect(
             lambda checked=False, saved_entry=entry, saved_index=index: self._export_entry(
                 saved_entry, saved_index
@@ -1177,9 +1583,9 @@ class MatchHistoryPanel(QWidget):
         if entry.get("hn"):
             view_hn = QToolButton(card)
             view_hn.setObjectName("history-view-hn-button")
-            view_hn.setText("Ver .hn")
-            view_hn.setToolTip("Visualizar o registro .hn desta partida")
-            view_hn.setAccessibleName("Visualizar registro .hn desta partida")
+            view_hn.setText(_t("history_view_hn"))
+            view_hn.setToolTip(_t("history_view_hn_tip"))
+            view_hn.setAccessibleName(_t("history_view_hn_a11y"))
             view_hn.clicked.connect(
                 lambda checked=False, saved_entry=entry: self._view_entry(saved_entry)
             )
@@ -1188,9 +1594,9 @@ class MatchHistoryPanel(QWidget):
         if entry.get("hn"):
             export_hn = QToolButton(card)
             export_hn.setObjectName("history-export-hn-button")
-            export_hn.setText("Exportar .hn")
-            export_hn.setToolTip("Exportar o registro de digitação desta partida")
-            export_hn.setAccessibleName("Exportar o registro .hn desta partida")
+            export_hn.setText(_t("history_export_hn"))
+            export_hn.setToolTip(_t("history_export_hn_tip"))
+            export_hn.setAccessibleName(_t("history_export_hn_a11y"))
             export_hn.clicked.connect(
                 lambda checked=False, saved_entry=entry, saved_index=index: self._export_hn_entry(
                     saved_entry, saved_index
@@ -1199,8 +1605,8 @@ class MatchHistoryPanel(QWidget):
             actions.addWidget(export_hn)
         remove = QToolButton(card)
         remove.setObjectName("history-remove-button")
-        remove.setText("Remover")
-        remove.setToolTip("Remover esta partida do histórico")
+        remove.setText(_t("history_remove"))
+        remove.setToolTip(_t("history_remove_tip"))
         remove.clicked.connect(lambda checked=False, saved_index=index: self._confirm_remove(saved_index))
         actions.addWidget(remove)
         actions.addStretch(1)
@@ -1213,8 +1619,8 @@ class MatchHistoryPanel(QWidget):
     def _confirm_remove(self, index: int) -> None:
         result = QMessageBox.question(
             self.window(),
-            "Remover partida?",
-            "Esta nota será removida do histórico local e não poderá ser recuperada.",
+            _t("history_remove_title"),
+            _t("history_remove_body"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1227,9 +1633,9 @@ class MatchHistoryPanel(QWidget):
     def _export_entry(self, entry: dict[str, str], index: int) -> None:
         filename, _ = QFileDialog.getSaveFileName(
             self.window(),
-            "Exportar nota da partida",
+            _t("history_export_dialog_title"),
             _history_entry_filename(entry, index),
-            "Arquivo de texto (*.txt)",
+            _t("history_export_filter"),
         )
         if not filename:
             return
@@ -1238,14 +1644,16 @@ class MatchHistoryPanel(QWidget):
         try:
             _write_export_text(filename, _history_entry_text(entry))
         except OSError as error:
-            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
+            QMessageBox.warning(
+                self.window(), _t("error_export_title"), f"{_t('error_export_body')}\n\n{error}"
+            )
 
     def _export_hn_entry(self, entry: dict[str, str], index: int) -> None:
         filename, _ = QFileDialog.getSaveFileName(
             self.window(),
-            "Exportar registro .hn",
+            _t("history_export_hn_dialog_title"),
             _history_entry_hn_filename(entry, index),
-            "Registro HoryNotes (*.hn)",
+            _t("history_export_hn_filter"),
         )
         if not filename:
             return
@@ -1254,14 +1662,16 @@ class MatchHistoryPanel(QWidget):
         try:
             _write_export_text(filename, entry["hn"])
         except OSError as error:
-            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
+            QMessageBox.warning(
+                self.window(), _t("error_export_title"), f"{_t('error_export_body')}\n\n{error}"
+            )
 
     def _export_all(self, entries: list[dict[str, str]]) -> None:
         filename, _ = QFileDialog.getSaveFileName(
             self.window(),
-            "Exportar todas as partidas",
-            "horynotes-partidas.zip",
-            "Arquivo ZIP (*.zip)",
+            _t("history_export_all_dialog_title"),
+            _t("history_export_all_zip_name"),
+            _t("history_export_zip_filter"),
         )
         if not filename:
             return
@@ -1280,7 +1690,9 @@ class MatchHistoryPanel(QWidget):
                             _platform_newlines(entry["hn"]),
                         )
         except OSError as error:
-            QMessageBox.warning(self.window(), "Não foi possível exportar", str(error))
+            QMessageBox.warning(
+                self.window(), _t("error_export_title"), f"{_t('error_export_body')}\n\n{error}"
+            )
 
 
 class HnViewerPanel(QWidget):
@@ -1299,6 +1711,9 @@ class HnViewerPanel(QWidget):
         self._playhead = 0.0
         self._playing = False
         self._legacy = False
+        self._loaded = False
+        self._title = ""
+        self._saved_at = ""
         self._current_text: Optional[str] = None
         self._updating_progress = False
         self._timer = QTimer(self)
@@ -1314,12 +1729,12 @@ class HnViewerPanel(QWidget):
         header.setSpacing(8)
         title_box = QVBoxLayout()
         title_box.setSpacing(1)
-        title = QLabel("Registro .hn", self)
-        title.setObjectName("hn-title")
-        title.setFont(_ui_font(14, QFont.Weight.DemiBold))
+        self.title_label = QLabel(self)
+        self.title_label.setObjectName("hn-title")
+        self.title_label.setFont(_ui_font(14, QFont.Weight.DemiBold))
         self.hn_subtitle = QLabel(self)
         self.hn_subtitle.setObjectName("hn-subtitle")
-        title_box.addWidget(title)
+        title_box.addWidget(self.title_label)
         title_box.addWidget(self.hn_subtitle)
         header.addLayout(title_box)
         header.addStretch(1)
@@ -1330,16 +1745,11 @@ class HnViewerPanel(QWidget):
         controls.setSpacing(6)
         self.play_button = QToolButton(self)
         self.play_button.setObjectName("hn-play-button")
-        self.play_button.setText("▶")
-        self.play_button.setToolTip("Reproduzir")
-        self.play_button.setAccessibleName("Reproduzir registro .hn")
         self.play_button.clicked.connect(self._toggle_play)
         controls.addWidget(self.play_button)
 
         self.speed_selector = QComboBox(self)
         self.speed_selector.setObjectName("hn-speed-selector")
-        self.speed_selector.setToolTip("Velocidade da reprodução")
-        self.speed_selector.setAccessibleName("Velocidade da reprodução")
         for label, speed in (
             ("0.25×", 0.25),
             ("0.5×", 0.5),
@@ -1357,8 +1767,6 @@ class HnViewerPanel(QWidget):
         self.progress.setObjectName("hn-progress")
         self.progress.setRange(0, 1000)
         self.progress.setValue(0)
-        self.progress.setToolTip("Posição do registro")
-        self.progress.setAccessibleName("Posição do registro .hn")
         self.progress.valueChanged.connect(self._seek_from_slider)
         controls.addWidget(self.progress, 1)
 
@@ -1373,12 +1781,51 @@ class HnViewerPanel(QWidget):
         self.text.setAcceptRichText(False)
         self.text.setFont(_ui_font(12))
         outer.addWidget(self.text, 1)
+        self.retranslate()
+
+    def retranslate(self) -> None:
+        self.title_label.setText(_t("hn_title"))
+        self.speed_selector.setToolTip(_t("hn_speed"))
+        self.speed_selector.setAccessibleName(_t("hn_speed"))
+        self.progress.setToolTip(_t("hn_progress_tip"))
+        self.progress.setAccessibleName(_t("hn_progress_a11y"))
+        self._update_play_button()
+        self._update_subtitle()
+
+    def _update_play_button(self) -> None:
+        if self._playing:
+            self.play_button.setText("⏸")
+            self.play_button.setToolTip(_t("hn_pause"))
+            self.play_button.setAccessibleName(_t("hn_pause_a11y"))
+        else:
+            self.play_button.setText("▶")
+            self.play_button.setToolTip(_t("hn_play"))
+            self.play_button.setAccessibleName(_t("hn_play_a11y"))
+
+    def _update_subtitle(self) -> None:
+        if not self._loaded:
+            self.hn_subtitle.setText("")
+            return
+        if self._legacy:
+            self.hn_subtitle.setText(self._title or _t("hn_legacy"))
+            return
+        subtitle = self._title or self._saved_at
+        if subtitle:
+            self.hn_subtitle.setText(
+                f"{subtitle} • {_format_elapsed(self._duration)}"
+            )
+        else:
+            self.hn_subtitle.setText(
+                _t("hn_duration", time=_format_elapsed(self._duration))
+            )
 
     def load(self, content: str, title: str = "") -> None:
         self._timer.stop()
         self._playing = False
-        self.play_button.setText("▶")
-        self.play_button.setToolTip("Reproduzir")
+        self._update_play_button()
+        self._loaded = True
+        self._title = title
+        self._saved_at = ""
         parsed = _parse_hn_document(content)
         if parsed is None:
             self._legacy = True
@@ -1390,7 +1837,7 @@ class HnViewerPanel(QWidget):
             self._playhead = 0.0
             self._last_playhead = 0.0
             self._current_text = content
-            self.hn_subtitle.setText(title or "Formato antigo")
+            self._update_subtitle()
             self.text.setPlainText(content)
             self._set_controls_enabled(False)
             self._update_progress()
@@ -1400,17 +1847,13 @@ class HnViewerPanel(QWidget):
         self._frames = parsed.get("frames", [])
         self._ops = parsed.get("ops", [])
         self._initial_text = parsed.get("initialText", "")
+        self._saved_at = parsed.get("savedAt", "")
         self._op_index = 0
         self._duration = float(parsed["duration"])
         self._playhead = self._duration
         self._last_playhead = self._duration
         self._current_text = None
-        subtitle = title or parsed.get("savedAt") or ""
-        if subtitle:
-            subtitle = f"{subtitle} • {_format_elapsed(self._duration)}"
-        else:
-            subtitle = f"Duração {_format_elapsed(self._duration)}"
-        self.hn_subtitle.setText(subtitle)
+        self._update_subtitle()
         playable = self._duration > 0.0
         self.play_button.setEnabled(playable)
         self.speed_selector.setEnabled(playable)
@@ -1421,8 +1864,7 @@ class HnViewerPanel(QWidget):
     def stop(self) -> None:
         self._timer.stop()
         self._playing = False
-        self.play_button.setText("▶")
-        self.play_button.setToolTip("Reproduzir")
+        self._update_play_button()
 
     def _set_controls_enabled(self, enabled: bool) -> None:
         self.play_button.setEnabled(enabled)
@@ -1442,15 +1884,13 @@ class HnViewerPanel(QWidget):
         if self._playing:
             self._timer.stop()
             self._playing = False
-            self.play_button.setText("▶")
-            self.play_button.setToolTip("Reproduzir")
+            self._update_play_button()
             return
         if self._playhead >= self._duration:
             self._playhead = 0.0
             self._apply_frame()
         self._playing = True
-        self.play_button.setText("⏸")
-        self.play_button.setToolTip("Pausar")
+        self._update_play_button()
         self._timer.start()
 
     def _tick(self) -> None:
@@ -1461,8 +1901,7 @@ class HnViewerPanel(QWidget):
             self._playhead = self._duration
             self._playing = False
             self._timer.stop()
-            self.play_button.setText("▶")
-            self.play_button.setToolTip("Reproduzir")
+            self._update_play_button()
         self._apply_frame()
         self._update_progress()
 
@@ -1530,6 +1969,7 @@ class FloatingNote(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.settings = QSettings(ORGANIZATION, SETTINGS_APP_NAME)
+        _set_language(_load_language(self.settings))
         self._drag_origin: Optional[QPoint] = None
         self._window_origin = QPoint()
         self._is_expanded = False
@@ -1629,35 +2069,29 @@ class FloatingNote(QWidget):
         brand_mark = QLabel(header)
         brand_mark.setFixedSize(16, 16)
         brand_mark.setPixmap(QIcon(APP_ICON_PATH).pixmap(16, 16))
-        brand_mark.setAccessibleName("Símbolo HoryNotes")
         header_layout.addWidget(brand_mark)
+        self.brand_mark = brand_mark
 
         heading = QLabel("HoryNotes", header)
         heading.setObjectName("heading")
         heading.setFont(_ui_font(8, QFont.Weight.DemiBold))
         heading.setAccessibleName("HoryNotes")
-        heading.setToolTip("3 cliques alternam o Alt+Tab • Ctrl+Alt+Shift+H")
         header_layout.addWidget(heading)
+        self.heading = heading
 
         minimize = QToolButton()
         minimize.setObjectName("minimize-button")
         minimize.setText("—")
-        minimize.setToolTip("Encolher para a bolinha")
-        minimize.setAccessibleName("Encolher nota")
         minimize.clicked.connect(self.collapse)
+        self.minimize_button = minimize
 
         tasks = QToolButton()
         tasks.setObjectName("tasks-button")
         tasks.setText("☷")
-        tasks.setToolTip("Ver tarefas da The Skeld")
-        tasks.setAccessibleName("Abrir lista de tarefas da The Skeld")
         tasks.clicked.connect(self._show_skeld_tasks)
 
         done = QToolButton()
         done.setObjectName("done-button")
-        done.setText("Concluído")
-        done.setToolTip("Arquivar nota e iniciar outra")
-        done.setAccessibleName("Arquivar a nota desta partida")
         done.setEnabled(False)
         done.clicked.connect(self._complete_match)
         self.done_button = done
@@ -1665,23 +2099,19 @@ class FloatingNote(QWidget):
         history = QToolButton()
         history.setObjectName("history-button")
         history.setText("◷")
-        history.setToolTip("Ver histórico de partidas")
-        history.setAccessibleName("Abrir histórico de partidas")
         history.clicked.connect(self._show_history)
         self.history_button = history
 
         overflow = QToolButton()
         overflow.setObjectName("overflow-button")
         overflow.setText("⋯")
-        overflow.setToolTip("Mais ações")
-        overflow.setAccessibleName("Mais ações")
         overflow.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         overflow_menu = QMenu(overflow)
-        history_action = QAction("Histórico de partidas", overflow_menu)
+        history_action = QAction(overflow_menu)
         history_action.triggered.connect(self._show_history)
-        tasks_action = QAction("Tarefas da The Skeld", overflow_menu)
+        tasks_action = QAction(overflow_menu)
         tasks_action.triggered.connect(self._show_skeld_tasks)
-        open_hn_action = QAction("Abrir .hn...", overflow_menu)
+        open_hn_action = QAction(overflow_menu)
         open_hn_action.triggered.connect(self._open_hn_file)
         overflow_menu.addAction(history_action)
         overflow_menu.addAction(tasks_action)
@@ -1690,12 +2120,14 @@ class FloatingNote(QWidget):
         overflow.setVisible(False)
         self.overflow_button = overflow
         self.tasks_button = tasks
+        self.overflow_menu = overflow_menu
+        self.history_action = history_action
+        self.tasks_action = tasks_action
+        self.open_hn_action = open_hn_action
 
         close = QToolButton()
         close.setObjectName("close-button")
         close.setText("×")
-        close.setToolTip("Sair")
-        close.setAccessibleName("Sair do HoryNotes")
         close.clicked.connect(self._on_close_or_back)
         self.close_button = close
 
@@ -1712,7 +2144,6 @@ class FloatingNote(QWidget):
         self.editor = QTextEdit(panel)
         self.editor.setObjectName("editor")
         self.editor.setAcceptRichText(False)
-        self.editor.setPlaceholderText("Anote o que está acontecendo nesta partida...")
         self.editor.setTabChangesFocus(False)
         self.editor.setFont(_ui_font(12))
         self.editor.document().contentsChange.connect(self._record_hn_change)
@@ -1734,7 +2165,35 @@ class FloatingNote(QWidget):
         self.hn_panel.setVisible(False)
         outer.addWidget(self.hn_panel, 1)
         self.resize_handle = ResizeHandle(self, panel)
+        self._apply_language()
         return panel
+
+    def _apply_language(self) -> None:
+        self.brand_mark.setAccessibleName(_t("brand_symbol"))
+        self.heading.setToolTip(_t("heading_tooltip"))
+        self.minimize_button.setToolTip(_t("minimize_tip"))
+        self.minimize_button.setAccessibleName(_t("minimize_a11y"))
+        self.tasks_button.setToolTip(_t("menu_tasks"))
+        self.tasks_button.setAccessibleName(_t("menu_tasks"))
+        self.history_button.setToolTip(_t("menu_history"))
+        self.history_button.setAccessibleName(_t("menu_history"))
+        self.overflow_button.setToolTip(_t("menu_tip"))
+        self.overflow_button.setAccessibleName(_t("menu_a11y"))
+        self.history_action.setText(_t("menu_history"))
+        self.tasks_action.setText(_t("menu_tasks"))
+        self.open_hn_action.setText(_t("menu_open_hn"))
+        self.done_button.setText(_t("done_text"))
+        self.done_button.setToolTip(_t("done_tip"))
+        self.done_button.setAccessibleName(_t("done_a11y"))
+        self.close_button.setToolTip(_t("close_tip"))
+        self.close_button.setAccessibleName(_t("close_a11y"))
+        self.editor.setPlaceholderText(_t("editor_placeholder"))
+        self.bubble.retranslate()
+        self.resize_handle.retranslate()
+        self.tasks_panel.retranslate()
+        self.history_panel.retranslate()
+        self.hn_panel.retranslate()
+        self._apply_view_visibility()
 
     def _apply_window_flags(self) -> None:
         window_type = (
@@ -1835,12 +2294,12 @@ class FloatingNote(QWidget):
         if hasattr(self, "close_button"):
             if notes:
                 self.close_button.setText("×")
-                self.close_button.setToolTip("Sair")
-                self.close_button.setAccessibleName("Sair do HoryNotes")
+                self.close_button.setToolTip(_t("close_tip"))
+                self.close_button.setAccessibleName(_t("close_a11y"))
             else:
                 self.close_button.setText("←")
-                self.close_button.setToolTip("Voltar para as notas")
-                self.close_button.setAccessibleName("Voltar para as notas")
+                self.close_button.setToolTip(_t("back_tip"))
+                self.close_button.setAccessibleName(_t("back_a11y"))
 
     def _resize_for_view(self, size: QSize) -> None:
         target_size = self._size_limited_to_screen(size)
@@ -1919,9 +2378,9 @@ class FloatingNote(QWidget):
         raw_note = self.editor.toPlainText()
         note = raw_note.strip()
         if not note:
-            self._show_done_feedback("—", "Nada para arquivar")
+            self._show_done_feedback("—", _t("feedback_nothing"))
             return
-        saved_at = datetime.now().astimezone().strftime("%d/%m/%Y • %H:%M")
+        saved_at = _format_saved_at(datetime.now().astimezone())
         entries = self._load_history()
         entries.insert(
             0,
@@ -1947,7 +2406,7 @@ class FloatingNote(QWidget):
         self._hn_shadow = ""
         self._save_note()
         self.settings.sync()
-        self._show_done_feedback("Salvo", "Nota arquivada")
+        self._show_done_feedback(_t("feedback_saved"), _t("feedback_archived"))
 
     def _update_done_enabled(self) -> None:
         has_note = bool(self.editor.toPlainText().strip())
@@ -1959,8 +2418,8 @@ class FloatingNote(QWidget):
         self.done_button.setToolTip(tooltip)
 
         def reset() -> None:
-            self.done_button.setText("Concluído")
-            self.done_button.setToolTip("Arquivar nota e iniciar outra")
+            self.done_button.setText(_t("done_text"))
+            self.done_button.setToolTip(_t("done_tip"))
 
         QTimer.singleShot(1100, reset)
 
@@ -1973,9 +2432,9 @@ class FloatingNote(QWidget):
     def _open_hn_file(self) -> None:
         filename, _ = QFileDialog.getOpenFileName(
             self.window(),
-            "Abrir registro .hn",
+            _t("open_hn_dialog_title"),
             "",
-            "Registro HoryNotes (*.hn);;Todos os arquivos (*)",
+            _t("open_hn_filter"),
         )
         if not filename:
             return
@@ -1983,7 +2442,9 @@ class FloatingNote(QWidget):
             with open(filename, "r", encoding="utf-8") as exported:
                 content = exported.read()
         except OSError as error:
-            QMessageBox.warning(self.window(), "Não foi possível abrir", str(error))
+            QMessageBox.warning(
+                self.window(), _t("error_open_title"), f"{_t('error_open_body')}\n\n{error}"
+            )
             return
         self._show_hn(content, os.path.basename(filename))
 
