@@ -21,6 +21,7 @@ from PyQt6.QtCore import (
     QRect,
     QRectF,
     QEasingCurve,
+    QLocale,
     QPropertyAnimation,
     QSize,
     Qt,
@@ -35,6 +36,7 @@ from PyQt6.QtGui import (
     QFont,
     QKeySequence,
     QAction,
+    QActionGroup,
     QFontDatabase,
     QIcon,
     QPainter,
@@ -209,6 +211,7 @@ TASKS_BY_MAP = {
 APP_LANGUAGES = ("en", "pt", "es")
 DEFAULT_LANGUAGE = "en"
 LANGUAGE_SETTING = "language"
+LANGUAGE_NAMES = {"en": "English", "pt": "Português", "es": "Español"}
 
 _UI_STRINGS = (
     ('brand_symbol', 'HoryNotes symbol', 'Símbolo HoryNotes', 'Símbolo de HoryNotes'),
@@ -536,9 +539,16 @@ def _normalize_language(code: Optional[str]) -> str:
     return base if base in APP_LANGUAGES else ""
 
 
+def _system_language() -> str:
+    return _normalize_language(QLocale.system().name()) or DEFAULT_LANGUAGE
+
+
 def _load_language(settings: QSettings) -> str:
     saved = settings.value(LANGUAGE_SETTING)
-    return _normalize_language(saved if isinstance(saved, str) else "") or "pt"
+    return (
+        _normalize_language(saved if isinstance(saved, str) else "")
+        or _system_language()
+    )
 
 
 def _set_language(code: str) -> None:
@@ -2085,42 +2095,46 @@ class FloatingNote(QWidget):
         minimize.clicked.connect(self.collapse)
         self.minimize_button = minimize
 
-        tasks = QToolButton()
-        tasks.setObjectName("tasks-button")
-        tasks.setText("☷")
-        tasks.clicked.connect(self._show_skeld_tasks)
-
         done = QToolButton()
         done.setObjectName("done-button")
         done.setEnabled(False)
         done.clicked.connect(self._complete_match)
         self.done_button = done
 
-        history = QToolButton()
-        history.setObjectName("history-button")
-        history.setText("◷")
-        history.clicked.connect(self._show_history)
-        self.history_button = history
-
-        overflow = QToolButton()
-        overflow.setObjectName("overflow-button")
-        overflow.setText("⋯")
-        overflow.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        overflow_menu = QMenu(overflow)
-        history_action = QAction(overflow_menu)
+        menu = QToolButton()
+        menu.setObjectName("menu-button")
+        menu.setText("☰")
+        menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu_menu = QMenu(menu)
+        history_action = QAction(menu_menu)
         history_action.triggered.connect(self._show_history)
-        tasks_action = QAction(overflow_menu)
+        tasks_action = QAction(menu_menu)
         tasks_action.triggered.connect(self._show_skeld_tasks)
-        open_hn_action = QAction(overflow_menu)
+        open_hn_action = QAction(menu_menu)
         open_hn_action.triggered.connect(self._open_hn_file)
-        overflow_menu.addAction(history_action)
-        overflow_menu.addAction(tasks_action)
-        overflow_menu.addAction(open_hn_action)
-        overflow.setMenu(overflow_menu)
-        overflow.setVisible(False)
-        self.overflow_button = overflow
-        self.tasks_button = tasks
-        self.overflow_menu = overflow_menu
+        menu_menu.addAction(history_action)
+        menu_menu.addAction(tasks_action)
+        menu_menu.addAction(open_hn_action)
+        menu_menu.addSeparator()
+        language_menu = QMenu(menu_menu)
+        self.language_group = QActionGroup(self)
+        self.language_group.setExclusive(True)
+        self.language_actions: dict[str, QAction] = {}
+        for code in APP_LANGUAGES:
+            language_action = QAction(LANGUAGE_NAMES[code], language_menu)
+            language_action.setCheckable(True)
+            language_action.setData(code)
+            language_action.triggered.connect(
+                lambda checked=False, language=code: self._change_language(language)
+            )
+            self.language_group.addAction(language_action)
+            language_menu.addAction(language_action)
+            self.language_actions[code] = language_action
+        menu_menu.addMenu(language_menu)
+        menu.setMenu(menu_menu)
+        self.menu_button = menu
+        self.menu = menu_menu
+        self.language_menu = language_menu
         self.history_action = history_action
         self.tasks_action = tasks_action
         self.open_hn_action = open_hn_action
@@ -2133,9 +2147,7 @@ class FloatingNote(QWidget):
 
         header_layout.addWidget(done)
         header_layout.addStretch(1)
-        header_layout.addWidget(history)
-        header_layout.addWidget(tasks)
-        header_layout.addWidget(overflow)
+        header_layout.addWidget(menu)
         header_layout.addWidget(minimize)
         header_layout.addWidget(close)
         header_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -2173,15 +2185,14 @@ class FloatingNote(QWidget):
         self.heading.setToolTip(_t("heading_tooltip"))
         self.minimize_button.setToolTip(_t("minimize_tip"))
         self.minimize_button.setAccessibleName(_t("minimize_a11y"))
-        self.tasks_button.setToolTip(_t("menu_tasks"))
-        self.tasks_button.setAccessibleName(_t("menu_tasks"))
-        self.history_button.setToolTip(_t("menu_history"))
-        self.history_button.setAccessibleName(_t("menu_history"))
-        self.overflow_button.setToolTip(_t("menu_tip"))
-        self.overflow_button.setAccessibleName(_t("menu_a11y"))
+        self.menu_button.setToolTip(_t("menu_tip"))
+        self.menu_button.setAccessibleName(_t("menu_a11y"))
         self.history_action.setText(_t("menu_history"))
         self.tasks_action.setText(_t("menu_tasks"))
         self.open_hn_action.setText(_t("menu_open_hn"))
+        self.language_menu.setTitle(_t("menu_language"))
+        for code, action in self.language_actions.items():
+            action.setChecked(code == _LANGUAGE)
         self.done_button.setText(_t("done_text"))
         self.done_button.setToolTip(_t("done_tip"))
         self.done_button.setAccessibleName(_t("done_a11y"))
@@ -2194,6 +2205,15 @@ class FloatingNote(QWidget):
         self.history_panel.retranslate()
         self.hn_panel.retranslate()
         self._apply_view_visibility()
+
+    def _change_language(self, code: str) -> None:
+        normalized = _normalize_language(code)
+        if not normalized or normalized == _LANGUAGE:
+            return
+        _set_language(normalized)
+        self.settings.setValue(LANGUAGE_SETTING, normalized)
+        self.settings.sync()
+        self._apply_language()
 
     def _apply_window_flags(self) -> None:
         window_type = (
@@ -2225,12 +2245,9 @@ class FloatingNote(QWidget):
             self._refresh_overlay()
 
     def _update_header_actions(self) -> None:
-        if not hasattr(self, "overflow_button"):
+        if not hasattr(self, "heading"):
             return
-        compact = self._is_expanded and self.width() < 280
-        self.history_button.setVisible(not compact)
-        self.tasks_button.setVisible(not compact)
-        self.overflow_button.setVisible(compact)
+        self.heading.setVisible(not (self._is_expanded and self.width() < 260))
 
     def _show_skeld_tasks(self) -> None:
         self._switch_view("tasks")
@@ -2789,10 +2806,8 @@ QLabel#heading {
     letter-spacing: 1px;
 }
 
-QToolButton#tasks-button, QToolButton#done-button, QToolButton#history-button,
-QToolButton#overflow-button,
-QToolButton#minimize-button, QToolButton#close-button,
-QToolButton#tasks-close-button, QToolButton#history-close-button {
+QToolButton#menu-button, QToolButton#done-button,
+QToolButton#minimize-button, QToolButton#close-button {
     border: 1px solid transparent;
     border-radius: 11px;
     color: #E9E3D7;
@@ -2805,18 +2820,18 @@ QToolButton#tasks-close-button, QToolButton#history-close-button {
     padding: 0;
 }
 
-QToolButton#tasks-button, QToolButton#history-button, QToolButton#overflow-button,
+QToolButton#menu-button,
 QToolButton#minimize-button {
     background: #3B392F;
 }
 
-QToolButton#tasks-button:hover, QToolButton#history-button:hover, QToolButton#overflow-button:hover,
+QToolButton#menu-button:hover,
 QToolButton#minimize-button:hover {
     background: #514D43;
     border-color: #C4BBAA;
 }
 
-QToolButton#tasks-button:pressed, QToolButton#history-button:pressed, QToolButton#overflow-button:pressed,
+QToolButton#menu-button:pressed,
 QToolButton#minimize-button:pressed {
     background: #1B1913;
 }
@@ -2860,14 +2875,10 @@ QToolButton#done-button:disabled {
     color: #717766;
 }
 
-QToolButton#tasks-button:focus,
+QToolButton#menu-button:focus,
 QToolButton#done-button:focus,
-QToolButton#history-button:focus,
-QToolButton#overflow-button:focus,
 QToolButton#minimize-button:focus,
-QToolButton#close-button:focus,
-QToolButton#tasks-close-button:focus,
-QToolButton#history-close-button:focus {
+QToolButton#close-button:focus {
     border-color: #C4BBAA;
 }
 
@@ -3043,16 +3054,6 @@ QLabel#history-subtitle, QLabel#history-entry-date, QLabel#history-empty {
     color: #B8B09F;
 }
 
-QToolButton#tasks-close-button {
-    background: #3B392F;
-    color: #D1C5B5;
-}
-
-QToolButton#history-close-button {
-    background: #3B392F;
-    color: #D1C5B5;
-}
-
 QToolButton#history-export-all-button, QToolButton#history-export-button,
 QToolButton#history-export-hn-button, QToolButton#history-view-hn-button,
 QToolButton#history-more-button {
@@ -3107,15 +3108,6 @@ QToolButton#history-export-all-button:disabled {
     color: #717766;
     background: #2D3028;
     border-color: #3B392F;
-}
-
-QToolButton#tasks-close-button:hover, QToolButton#history-close-button:hover {
-    background: #514D43;
-    border-color: #D1C5B5;
-}
-
-QToolButton#tasks-close-button:pressed, QToolButton#history-close-button:pressed {
-    background: #1B1913;
 }
 
 QScrollArea#tasks-scroll {
