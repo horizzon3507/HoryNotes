@@ -41,6 +41,7 @@ from PyQt6.QtGui import (
     QIcon,
     QPainter,
     QPainterPath,
+    QPalette,
     QPen,
     QShortcut,
 )
@@ -49,8 +50,10 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QScrollArea,
     QSlider,
     QStackedLayout,
@@ -242,7 +245,6 @@ _UI_STRINGS = (
     ('feedback_saved', 'Saved', 'Salvo', 'Guardado'),
     ('feedback_archived', 'Note archived', 'Nota arquivada', 'Nota archivada'),
     ('tasks_title', 'Tasks', 'Tarefas', 'Tareas'),
-    ('tasks_subtitle', 'Quick guide', 'Guia rápido', 'Guía rápida'),
     ('tasks_subtitle_map', 'Quick guide • {map}', 'Guia rápido • {map}', 'Guía rápida • {map}'),
     ('tasks_map_tip', 'Choose map', 'Escolher mapa', 'Elegir mapa'),
     ('tasks_map_a11y', 'Choose Among Us map', 'Escolher mapa de Among Us', 'Elegir mapa de Among Us'),
@@ -590,12 +592,25 @@ def _format_saved_at(moment: datetime) -> str:
 
 def _reduced_motion_requested() -> bool:
     """Honor the desktop equivalent of prefers-reduced-motion when available."""
-    return os.environ.get("HORYHOURS_REDUCED_MOTION", "").lower() in {
+    if os.environ.get("HORYHOURS_REDUCED_MOTION", "").lower() in {
         "1",
         "true",
         "yes",
         "on",
-    }
+    }:
+        return True
+    if sys.platform.startswith("linux") and shutil.which("gsettings"):
+        try:
+            result = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", "enable-animations"],
+                capture_output=True,
+                text=True,
+                timeout=0.4,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return result.returncode == 0 and result.stdout.strip() == "false"
+    return False
 
 
 def _ui_font(size: int, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
@@ -1109,12 +1124,32 @@ class Bubble(DragSurface):
         self.setObjectName("bubble")
         self.setFixedSize(BUBBLE_SIZE, BUBBLE_SIZE)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._press_position: Optional[QPoint] = None
         self._did_drag = False
         self._pressed_visual = False
         self._hovered = False
         self._has_active_note = False
         self.retranslate()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if event.key() in (
+            Qt.Key.Key_Return,
+            Qt.Key.Key_Enter,
+            Qt.Key.Key_Space,
+        ):
+            self.clicked.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def focusInEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().focusOutEvent(event)
 
     def retranslate(self) -> None:
         active = self._has_active_note
@@ -1192,8 +1227,14 @@ class Bubble(DragSurface):
         ball = QPainterPath()
         ball.addEllipse(QRectF(4, 4, size - 8, size - 8))
         painter.fillPath(ball, QColor("#1B1913"))
-        outline = "#B8D48A" if self._has_active_note else ("#C4BBAA" if self._hovered else "#514D43")
-        painter.setPen(QPen(QColor(outline), 1.6 if self._has_active_note else 1.1))
+        focused = self.hasFocus()
+        if self._has_active_note:
+            outline = "#B8D48A"
+        elif focused or self._hovered:
+            outline = "#C4BBAA"
+        else:
+            outline = "#7A7466"
+        painter.setPen(QPen(QColor(outline), 2.0 if (focused or self._has_active_note) else 1.2))
         painter.drawPath(ball)
 
         if self._has_active_note:
@@ -1220,16 +1261,66 @@ class ResizeHandle(QWidget):
         self._manual_geometry: Optional[QRect] = None
         self.setFixedSize(18, 18)
         self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.retranslate()
 
     def retranslate(self) -> None:
         self.setToolTip(_t("resize_tip"))
         self.setAccessibleName(_t("resize_a11y"))
 
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        step = 12
+        deltas = {
+            Qt.Key.Key_Left: (-step, 0),
+            Qt.Key.Key_Right: (step, 0),
+            Qt.Key.Key_Up: (0, -step),
+            Qt.Key.Key_Down: (0, step),
+        }
+        delta = deltas.get(event.key())
+        if delta is None:
+            super().keyPressEvent(event)
+            return
+        note = self._note
+        if note._animating:
+            event.ignore()
+            return
+        note.setMaximumSize(note._screen_area().size())
+        target = note._size_limited_to_screen(
+            QSize(
+                max(note.panel.minimumWidth(), note.width() + delta[0]),
+                max(note.panel.minimumHeight(), note.height() + delta[1]),
+            )
+        )
+        note.resize(target)
+        event.accept()
+
+    def focusInEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().focusInEvent(event)
+
+    def focusOutEvent(self, event) -> None:  # noqa: N802 - Qt API
+        self.update()
+        super().focusOutEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        focused = self.hasFocus()
+        color = QColor("#C4BBAA" if focused else "#7A7466")
+        painter.setPen(QPen(color, 1.4))
+        width, height = self.width(), self.height()
+        for offset in (4, 8, 12):
+            painter.drawLine(width - offset, height - 3, width - 3, height - offset)
+        if focused:
+            painter.setPen(QPen(QColor("#C4BBAA"), 1))
+            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 4, 4)
+
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
         if event.button() != Qt.MouseButton.LeftButton or self._note._animating:
             event.ignore()
             return
+        self._note.setMaximumSize(self._note._screen_area().size())
 
         window_handle = self._note.windowHandle()
         native_resize = bool(
@@ -1578,18 +1669,11 @@ class MatchHistoryPanel(QWidget):
         note.setObjectName("history-entry-note")
         note.setWordWrap(True)
         note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        actions = QHBoxLayout()
+        actions = QGridLayout()
         actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(5)
-        export = QToolButton(card)
-        export.setObjectName("history-export-button")
-        export.setText(_t("history_export_txt"))
-        export.setToolTip(_t("history_export_txt_tip"))
-        export.clicked.connect(
-            lambda checked=False, saved_entry=entry, saved_index=index: self._export_entry(
-                saved_entry, saved_index
-            )
-        )
+        actions.setHorizontalSpacing(5)
+        actions.setVerticalSpacing(5)
+        action_buttons: list[QToolButton] = []
         if entry.get("hn"):
             view_hn = QToolButton(card)
             view_hn.setObjectName("history-view-hn-button")
@@ -1599,8 +1683,17 @@ class MatchHistoryPanel(QWidget):
             view_hn.clicked.connect(
                 lambda checked=False, saved_entry=entry: self._view_entry(saved_entry)
             )
-            actions.addWidget(view_hn)
-        actions.addWidget(export)
+            action_buttons.append(view_hn)
+        export = QToolButton(card)
+        export.setObjectName("history-export-button")
+        export.setText(_t("history_export_txt"))
+        export.setToolTip(_t("history_export_txt_tip"))
+        export.clicked.connect(
+            lambda checked=False, saved_entry=entry, saved_index=index: self._export_entry(
+                saved_entry, saved_index
+            )
+        )
+        action_buttons.append(export)
         if entry.get("hn"):
             export_hn = QToolButton(card)
             export_hn.setObjectName("history-export-hn-button")
@@ -1612,14 +1705,16 @@ class MatchHistoryPanel(QWidget):
                     saved_entry, saved_index
                 )
             )
-            actions.addWidget(export_hn)
+            action_buttons.append(export_hn)
         remove = QToolButton(card)
         remove.setObjectName("history-remove-button")
         remove.setText(_t("history_remove"))
         remove.setToolTip(_t("history_remove_tip"))
         remove.clicked.connect(lambda checked=False, saved_index=index: self._confirm_remove(saved_index))
-        actions.addWidget(remove)
-        actions.addStretch(1)
+        action_buttons.append(remove)
+        for position, button in enumerate(action_buttons):
+            actions.addWidget(button, position // 2, position % 2)
+        actions.setColumnStretch(2, 1)
         card_layout.addWidget(timestamp)
         card_layout.addWidget(note)
         card_layout.addLayout(actions)
@@ -1627,14 +1722,19 @@ class MatchHistoryPanel(QWidget):
         return card
 
     def _confirm_remove(self, index: int) -> None:
-        result = QMessageBox.question(
-            self.window(),
-            _t("history_remove_title"),
-            _t("history_remove_body"),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        dialog = QMessageBox(self.window())
+        dialog.setIcon(QMessageBox.Icon.Question)
+        dialog.setWindowTitle(_t("history_remove_title"))
+        dialog.setText(_t("history_remove_body"))
+        remove_button = dialog.addButton(
+            _t("history_remove"), QMessageBox.ButtonRole.DestructiveRole
         )
-        if result != QMessageBox.StandardButton.Yes:
+        cancel_button = dialog.addButton(
+            _t("history_cancel"), QMessageBox.ButtonRole.RejectRole
+        )
+        dialog.setDefaultButton(cancel_button)
+        dialog.exec()
+        if dialog.clickedButton() is not remove_button:
             return
         self._remove_entry(index)
         del self._entries[index]
@@ -1791,6 +1891,10 @@ class HnViewerPanel(QWidget):
         self.text.setAcceptRichText(False)
         self.text.setFont(_ui_font(12))
         outer.addWidget(self.text, 1)
+        time_font = self.time_label.font()
+        if hasattr(time_font, "setFeature"):
+            time_font.setFeature(QFont.Tag("tnum"), 1)
+            self.time_label.setFont(time_font)
         self.retranslate()
 
     def retranslate(self) -> None:
@@ -2018,8 +2122,7 @@ class FloatingNote(QWidget):
         self._apply_window_flags()
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setObjectName("floating-note")
-        self.setMinimumSize(BUBBLE_SIZE, BUBBLE_SIZE)
-        self.resize(BUBBLE_SIZE, BUBBLE_SIZE)
+        self.setFixedSize(BUBBLE_SIZE, BUBBLE_SIZE)
 
         self.bubble = Bubble(self)
         self.bubble.clicked.connect(self.expand)
@@ -2029,6 +2132,7 @@ class FloatingNote(QWidget):
 
         self.panel = self._build_panel()
         self.stack = QStackedLayout(self)
+        self.stack.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.stack.setContentsMargins(0, 0, 0, 0)
         self.stack.addWidget(self.bubble)
         self.stack.addWidget(self.panel)
@@ -2066,7 +2170,7 @@ class FloatingNote(QWidget):
 
         header = DragSurface(panel)
         header.setObjectName("header")
-        header.setFixedHeight(23)
+        header.setMinimumHeight(23)
         header.pressed.connect(self._begin_drag)
         header.dragged.connect(self._move_from_global)
         header.released.connect(self._finish_drag)
@@ -2158,6 +2262,10 @@ class FloatingNote(QWidget):
         self.editor.setAcceptRichText(False)
         self.editor.setTabChangesFocus(False)
         self.editor.setFont(_ui_font(12))
+        palette = self.editor.palette()
+        palette.setColor(QPalette.ColorRole.Text, QColor("#E9E3D7"))
+        palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#A49D8E"))
+        self.editor.setPalette(palette)
         self.editor.document().contentsChange.connect(self._record_hn_change)
         self.editor.textChanged.connect(self._schedule_save)
         self.editor.textChanged.connect(self._update_done_enabled)
@@ -2321,6 +2429,12 @@ class FloatingNote(QWidget):
     def _resize_for_view(self, size: QSize) -> None:
         target_size = self._size_limited_to_screen(size)
         self._last_panel_size = QSize(target_size)
+        self.setMaximumSize(
+            QSize(
+                max(self.width(), target_size.width()),
+                max(self.height(), target_size.height()),
+            )
+        )
         target = QRect(self._clamp_position(self.pos(), target_size), target_size)
         start = QRect(self.pos(), self.size())
         if start == target:
@@ -2701,11 +2815,12 @@ class FloatingNote(QWidget):
         target_position = self._clamp_position(start.topLeft(), self._last_panel_size)
         target = QRect(target_position, self._last_panel_size)
         self._is_expanded = True
+        self.setMinimumSize(BUBBLE_SIZE, BUBBLE_SIZE)
+        self.setMaximumSize(self._last_panel_size)
         self.stack.setCurrentWidget(self.panel)
         self._animate_geometry(start, target, self._finish_expand)
 
     def _finish_expand(self) -> None:
-        self.setMinimumSize(PANEL_MIN_SIZE)
         self._update_header_actions()
         if self._active_view == "notes":
             self.editor.setFocus()
@@ -2717,6 +2832,7 @@ class FloatingNote(QWidget):
         # Collapse into the same upper-left tip used to open the panel.
         start = QRect(self.pos(), self.size())
         self.setMinimumSize(BUBBLE_SIZE, BUBBLE_SIZE)
+        self.setMaximumSize(self.size())
         target_position = self._clamp_position(
             start.topLeft(),
             QSize(BUBBLE_SIZE, BUBBLE_SIZE),
@@ -2753,6 +2869,8 @@ class FloatingNote(QWidget):
         self._apply_view_visibility()
         self._last_panel_size = QSize(self._note_size)
         self._save_position(sync=True)
+        self.setFixedSize(BUBBLE_SIZE, BUBBLE_SIZE)
+        self.bubble.setFocus()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
         if event.key() == Qt.Key.Key_Escape and self._is_expanded:
@@ -2766,6 +2884,8 @@ class FloatingNote(QWidget):
         # Re-raise after the platform window exists, while keeping focus
         # untouched so the note does not steal typing from other apps.
         self.raise_()
+        if not self._is_expanded:
+            self.bubble.setFocus()
         QTimer.singleShot(0, self.raise_)
         QTimer.singleShot(180, self._refresh_overlay)
         QTimer.singleShot(900, self._refresh_overlay)
@@ -2806,23 +2926,27 @@ QLabel#heading {
     letter-spacing: 1px;
 }
 
-QToolButton#menu-button, QToolButton#done-button,
-QToolButton#minimize-button, QToolButton#close-button {
+QToolButton#menu-button, QToolButton#minimize-button, QToolButton#close-button {
     border: 1px solid transparent;
     border-radius: 11px;
     color: #E9E3D7;
     font-size: 14px;
     font-weight: 500;
-    min-width: 22px;
-    max-width: 22px;
-    min-height: 22px;
-    max-height: 22px;
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 24px;
+    max-height: 24px;
     padding: 0;
 }
 
 QToolButton#menu-button,
 QToolButton#minimize-button {
     background: #3B392F;
+}
+
+QToolButton#menu-button::menu-indicator {
+    image: none;
+    width: 0;
 }
 
 QToolButton#menu-button:hover,
@@ -2853,12 +2977,13 @@ QToolButton#close-button:pressed {
 QToolButton#done-button {
     background: #47503A;
     color: #EDF0DD;
+    border: 1px solid transparent;
     border-radius: 5px;
     font-size: 9px;
     font-weight: 700;
-    min-width: 59px;
-    max-width: 59px;
-    padding: 0 4px;
+    min-width: 44px;
+    min-height: 24px;
+    padding: 0 8px;
 }
 
 QToolButton#done-button:hover {
@@ -2910,6 +3035,10 @@ QToolButton#hn-play-button:hover {
     border-color: #C4BBAA;
 }
 
+QToolButton#hn-play-button:focus {
+    border-color: #C4BBAA;
+}
+
 QToolButton#hn-play-button:pressed {
     background: #1B1913;
 }
@@ -2923,7 +3052,7 @@ QToolButton#hn-play-button:disabled {
 QComboBox#hn-speed-selector {
     color: #E9E3D7;
     background: #242118;
-    border: 1px solid #5C574C;
+    border: 1px solid #7A7466;
     border-radius: 8px;
     font-size: 10px;
     font-weight: 600;
@@ -2954,10 +3083,14 @@ QSlider#hn-progress::handle:horizontal {
     border-radius: 6px;
 }
 
+QSlider#hn-progress:focus::handle:horizontal {
+    background: #E9E3D7;
+}
+
 QTextEdit#hn-text {
     color: #E9E3D7;
     background: #14120B;
-    border: 1px solid #514D43;
+    border: 1px solid #7A7466;
     border-radius: 14px;
     padding: 9px 10px;
     selection-background-color: #514D43;
@@ -2974,7 +3107,7 @@ QFrame#task-view-switcher {
 QToolButton#task-view-button {
     color: #B8B09F;
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     border-radius: 6px;
     font-size: 10px;
     font-weight: 600;
@@ -2985,6 +3118,10 @@ QToolButton#task-view-button {
 QToolButton#task-view-button:hover {
     color: #E9E3D7;
     background: #2B2923;
+}
+
+QToolButton#task-view-button:focus {
+    border-color: #C4BBAA;
 }
 
 QToolButton#task-view-button:checked {
@@ -3006,7 +3143,8 @@ QMenu::item {
 }
 
 QMenu::item:selected {
-    background: #3B392F;
+    background: #C4BBAA;
+    color: #1B1913;
 }
 
 QLabel#tasks-title {
@@ -3020,7 +3158,7 @@ QLabel#tasks-subtitle, QLabel#task-section-detail {
 QComboBox#map-selector {
     color: #E9E3D7;
     background: #242118;
-    border: 1px solid #5C574C;
+    border: 1px solid #7A7466;
     border-radius: 9px;
     font-size: 10px;
     font-weight: 600;
@@ -3042,7 +3180,8 @@ QComboBox#map-selector QAbstractItemView {
     color: #E9E3D7;
     background: #242118;
     border: 1px solid #514D43;
-    selection-background-color: #3B392F;
+    selection-background-color: #C4BBAA;
+    selection-color: #1B1913;
     outline: none;
 }
 
@@ -3088,10 +3227,20 @@ QToolButton#history-more-button:hover {
     border-color: #C4BBAA;
 }
 
+QToolButton#history-export-all-button:focus, QToolButton#history-export-button:focus,
+QToolButton#history-export-hn-button:focus, QToolButton#history-view-hn-button:focus,
+QToolButton#history-more-button:focus {
+    border-color: #C4BBAA;
+}
+
 QToolButton#history-remove-button:hover {
     color: #F0D0C7;
     background: #52352F;
     border-color: #8C5B50;
+}
+
+QToolButton#history-remove-button:focus {
+    border-color: #E5C4BB;
 }
 
 QToolButton#history-export-all-button:pressed, QToolButton#history-export-button:pressed,
@@ -3198,9 +3347,8 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 }
 
 QTextEdit#editor {
-    color: #E9E3D7;
     background: #14120B;
-    border: 1px solid #514D43;
+    border: 1px solid #7A7466;
     border-radius: 14px;
     padding: 9px 10px;
     selection-background-color: #514D43;
