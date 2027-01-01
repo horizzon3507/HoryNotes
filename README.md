@@ -1,145 +1,210 @@
-# HoryNotes
+<p align="center">
+  <img width="180" alt="HoryNotes icon" src="assets/HoryNotes-Icon-512.png" />
+</p>
 
-Versão atual: `0.5`.
+<h1 align="center">Welcome to HoryNotes!</h1>
+<br>
 
-![HoryNotes](assets/HoryNotes-Lockup.svg)
+<p align="center">
+  <a href="https://github.com/horizzon3507/HoryNotes/releases">
+    <img src="https://img.shields.io/github/downloads/horizzon3507/HoryNotes/total?style=for-the-badge&color=red"/>
+  </a>
+  <a href="https://github.com/horizzon3507/HoryNotes/releases/latest">
+    <img src="https://img.shields.io/github/downloads/horizzon3507/HoryNotes/latest/total?style=for-the-badge"/>
+  </a>
+</p>
 
-Uma nota rápida para Linux e Windows em formato de bolinha com o símbolo `✦`.
-Ela solicita ficar no topo quando o compositor permitir, abre um editor compacto
-em tons escuros suaves ao clicar, anima a expansão/encolhimento e salva o texto
-localmente.
+<p align="center">
+  <b>English</b> · <a href="README.pt-BR.md">Português</a> · <a href="README.es.md">Español</a>
+</p>
 
-## Rodar
+<p align="center">
+  Current version: <code>0.6</code>
+</p>
 
-No Linux:
+HoryNotes is a tiny floating quick note for Linux and Windows. It sits on your desktop as a round `✦` bubble, opens a compact dark editor with one click, and keeps every match note in a local history you can export as `.txt`, `.hn` or a single `.zip`. The same window also holds an Among Us task guide and a playback viewer for `.hn` typing timelines.
 
-```bash
-./run.sh
-```
+It asks the compositor to stay on top, pins itself over fullscreen games on Hyprland, and speaks English, Portuguese and Spanish out of the box.
 
-Ou direto:
+# 💡 How To Install:
 
-```bash
-python3 horyhours_notes.py
-```
+Open a terminal and paste one line. The installer downloads the app, creates a private Python environment, installs the icons and adds a launcher. Run it again to update.
 
-O app pode ser encerrado normalmente com `Ctrl+C` quando iniciado por `./run.sh`.
-
-No Windows, use `run.bat` (Prompt de Comando ou duplo clique) ou direto:
-
-```bat
-py -3 horyhours_notes.py
-```
-
-## Instalar
-
-No Linux, instala em `~/.local/share/horynotes`, cria o comando `horynotes`,
-instala os ícones e atualiza `~/.local/share/applications/horynotes.desktop`:
-
+**Linux**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install.sh | bash
 ```
 
-No Windows (PowerShell), instala em `%LOCALAPPDATA%\HoryNotes`, instala o
-ícone e cria atalhos no Menu Iniciar e na Área de Trabalho. Se o Python 3 não
-estiver instalado, o script instala automaticamente via `winget` ou pelo
-instalador oficial:
-
+**Windows, PowerShell**
 ```powershell
 irm https://raw.githubusercontent.com/horizzon3507/HoryNotes/main/install.ps1 | iex
 ```
 
-Em sessões Wayland com XWayland disponível, o app usa XWayland automaticamente
-para que o modo sempre no topo, o arraste da bolinha e o atalho global possam
-funcionar. Para voltar ao backend Wayland nativo, use
-`HORYHOURS_NATIVE_WAYLAND=1 ./run.sh`.
-Para reduzir movimentos, use `HORYHOURS_REDUCED_MOTION=1 ./run.sh`.
+The Windows installer checks for Python 3 and installs it automatically through `winget` or the official installer when it is missing. It creates shortcuts in the Start Menu and on the Desktop.
 
-No Hyprland, o app fixa a própria janela (`pin`) e a traz para o topo
-(`alterzorder`) via `hyprctl`, inclusive sobre jogos em fullscreen como Among Us,
-e reaplica isso quando a janela entra/sai de fullscreen ou troca de foco.
-Passar o mouse sobre a bolinha ou sobre o painel aberto também foca a janela na
-hora (`focuswindow`), sem precisar de `Alt+Tab`.
+| Option | Linux, before the line | Windows, before the line |
+| --- | --- | --- |
+| Choose the install folder | `HORYNOTES_INSTALL_DIR="$HOME/.local/share/horynotes"` | `$env:HORYNOTES_INSTALL_DIR = "C:\path\HoryNotes"` |
+| Pick another branch | `HORYNOTES_BRANCH="main"` | `$env:HORYNOTES_BRANCH = "main"` |
 
-### Dependências
+### By hand
+- Install Python 3.10 or newer and PyQt6.
+- Clone the repository and run the app from the folder.
 
-Se o PyQt6 não estiver instalado:
+**Linux**
+```bash
+./run.sh
+```
+or directly:
+```bash
+python3 horyhours_notes.py
+```
+The app closes cleanly with `Ctrl+C` when started with `./run.sh`.
 
+**Windows**
+```bat
+run.bat
+```
+or directly:
+```bat
+py -3 horyhours_notes.py
+```
+
+### Dependencies
+If PyQt6 is not installed yet:
+
+**Linux**
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python horyhours_notes.py
 ```
 
-No Windows:
-
+**Windows**
 ```bat
 py -3 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 run.bat
 ```
 
-O `.hn` é texto UTF-8 sem dependência de plataforma: os exports usam `LF` no
-Linux e `CRLF` no Windows. O formato é um JSON compacto (`format: "horynotes.hn"`,
-`version: 3`) com uma linha do tempo de operações (`pos`, `remove`, `insert`); o
-visualizador reconstrói o texto e controla a velocidade da reprodução. Arquivos
-v2 (snapshots) e do formato antigo continuam abrindo.
+`requirements.txt` installs `PyQt6>=6.6` everywhere and adds `python-xlib>=0.33` on Linux.
 
-## Controles
+# ✅ Compatibility
 
-- arraste a bolinha `✦` para reposicionar; o anel verde indica uma partida com
-  nota em andamento;
-- clique na bolinha para abrir;
-- use `Concluído` ao lado de HoryNotes para arquivar a nota da partida e começar
-  outra; ele só fica disponível com texto no editor;
-- use `◷` para consultar as notas arquivadas sem limite, exportar cada uma como
-  `.txt` ou `.hn` (linha do tempo do texto) ou todas em um arquivo `.zip`; o
-  histórico abre dentro da mesma janela;
-- use `Ver .hn` no histórico para abrir o visualizador interno: ▶/⏸, velocidade
-  de `0.25×` a `16×` e barra de progresso para avançar/voltar a qualquer momento;
-- o histórico carrega em páginas de 40 partidas com o botão `Carregar mais`;
-- use `⋯ → Abrir .hn...` para visualizar um arquivo `.hn` exportado; arquivos no
-  formato antigo abrem como texto somente leitura;
-- use `☷` para consultar as tarefas dentro da mesma janela; o seletor no topo
-  abre sempre em The Skeld e também inclui MIRA HQ, Polus, The Airship e The
-  Fungle;
-- no The Skeld, alterne entre categoria e sala; em painéis estreitos, Histórico
-  e Tarefas ficam no menu `⋯`;
-- no histórico ou nas tarefas, o botão `×` vira `←` para voltar às notas (e
-  `Esc` também volta);
-- passar o mouse sobre a bolinha ou sobre o painel foca a janela imediatamente,
-  inclusive sobre um jogo em fullscreen no Hyprland;
-- use o botão de minimizar `—` ou `Esc` para encolher novamente;
-- use o botão de fechar `×` (na tela de notas) para sair;
-- `Ctrl+Shift+Space` abre/fecha a nota globalmente em X11/XWayland; no Wayland
-  nativo e no Windows, ele funciona enquanto o HoryNotes estiver em foco devido
-  às restrições de segurança do compositor/sistema.
-- `Ctrl+Alt+Shift+H` alterna a presença no `Alt+Tab`; três cliques em `HoryNotes`
-  fazem a mesma alternância.
+| Platform | Status |
+| --- | --- |
+| Linux, X11 and XWayland | ✅ Tested. Always on top, drag, resize and the global shortcut work |
+| Hyprland | ✅ Tested. Pins the window and raises it over fullscreen games with `hyprctl` |
+| Linux, native Wayland | 🟡 Supported with `HORYHOURS_NATIVE_WAYLAND=1`. Keep-on-top and the global shortcut depend on the compositor |
+| Windows 10 and 11 | ✅ Tested. PowerShell installer, shortcuts and native `CRLF` exports |
+| macOS | ❌ Not supported |
 
-As notas e o histórico ficam no armazenamento local do Qt (`QSettings`), sem
-servidor. A posição e o tamanho da janela são restaurados ao reabrir, e cancelar
-um diálogo de exportação não fecha o app.
+In Wayland sessions with XWayland available, HoryNotes switches to XWayland automatically so keep-on-top, bubble dragging and the global shortcut work. To return to the native Wayland backend:
 
-## Identidade visual
+```bash
+HORYHOURS_NATIVE_WAYLAND=1 ./run.sh
+```
 
-A marca fica em [`assets/`](assets/):
+# 🎮 Features (v0.6):
 
-| Arquivo | Uso |
-|---|---|
-| [`HoryNotes-Lockup.svg`](assets/HoryNotes-Lockup.svg) | marca + wordmark `HORY NOTES` (1244×394) |
-| [`HoryNotes-Logo.svg`](assets/HoryNotes-Logo.svg) | só a marca: hexágono + estrela (356×394) |
-| [`HoryNotes-Wordmark.svg`](assets/HoryNotes-Wordmark.svg) | só o texto `HORY NOTES` (850×326) |
-| [`HoryNotes-Icon.svg`](assets/HoryNotes-Icon.svg) | ícone quadrado (434×434), para avatar |
-| [`HoryNotes-Icon.ico`](assets/HoryNotes-Icon.ico) | ícone 256×256 para atalhos do Windows |
-| [`HoryNotes-Identity-Preview.png`](assets/HoryNotes-Identity-Preview.png) | prévia das quatro variações |
+## <b>🪟 Note and window:</b>
+- A round `✦` bubble that drags anywhere on screen and expands into a compact dark editor.
+- Click the bubble, press `Enter` or `Space` while it is focused, or use `Ctrl+Shift+Space` to open and close the note.
+- The window asks to stay on top and remembers its last position and size.
+- On Hyprland it pins itself and raises over fullscreen games, including Among Us, and focuses immediately when the pointer hovers over the bubble or the panel.
+- Smooth expand, collapse and view-resize animation. Set `HORYHOURS_REDUCED_MOTION=1` or turn off animations in GNOME to make every transition instant.
+- Resize the note by dragging the bottom-right grip or with the arrow keys while the grip has focus.
+- `Ctrl+Alt+Shift+H` or three clicks on the `HoryNotes` title toggle the app in and out of the `Alt+Tab` list.
 
-Hexágono, estrela e wordmark em khaki `#A99A7A`, na família visual do HoryTools.
-Exports PNG transparentes de 2400 px acompanham a marca, lockup e wordmark;
-`HoryNotes-Icon-512.png` é a versão quadrada de 512 px.
+## <b>📝 Writing and archiving:</b>
+- The current note is saved locally while you type, without a server, account or telemetry.
+- `Done` archives the note as a match, starts a new note and lights the bubble with a green ring while a note is in progress.
+- Match history keeps every archived note with no limit. It loads in pages of 40 with `Load more`.
+- Export one match as `.txt` or `.hn`, or export every match to a single `.zip` that contains both formats.
+- Removing a match asks for confirmation first.
+- The built-in `.hn` viewer replays a typing timeline with play/pause, `0.25×` to `16×` speed and a progress bar you can scrub.
+- Use `☰ → Open .hn...` to inspect an exported `.hn` file. Files in the old format open as read-only text.
+- Dates and exported file names follow the selected language.
 
-Para regerar os assets: `python3 assets/generate-horynotes-logo.py`.
-O gerador reaproveita o módulo do gerador do HoryTools (`generate-horytools-logo.py`)
-para sair com o hexágono e o `HORY` byte a byte idênticos aos do HoryTools —
-por isso ele espera essa pasta em `../assets/` (relativa a `HoryTools/`).
-Os SVGs já prontos estão commitados; o gerador é necessário só para mudar algo.
+## <b>✅ Tasks guide:</b>
+- A quick reference for every map: The Skeld, MIRA HQ, Polus, The Airship and The Fungle.
+- On The Skeld, switch between task category and room view.
+- Task names, rooms, categories and visual-task hints are fully translated in English, Portuguese and Spanish.
+
+## <b>🌍 Languages:</b>
+- English, Portuguese and Spanish are first-class: window labels, menus, dialogs, tooltips, accessibility names, task guides and date formats.
+- Pick a language in `☰ → Language`. The choice is saved and applies immediately, without restarting.
+- On first launch HoryNotes uses the system language when it is English, Portuguese or Spanish, and falls back to English.
+
+## <b>🪟 One menu:</b>
+- `☰` holds `Match history`, `Tasks`, `Open .hn...` and the `Language` submenu.
+- The menu works with mouse and keyboard: `Tab` reaches the button, `Space` opens it, arrow keys move and `Enter` activates.
+
+## <b>🔒 Privacy:</b>
+- Notes, history and settings live only in the local Qt storage (`QSettings`).
+- No account, no cloud, no network requests at runtime.
+
+# 🎛️ Controls
+
+| Control | Action |
+| --- | --- |
+| Click the `✦` bubble | Open the note |
+| Drag the `✦` bubble | Move the window |
+| `Enter` or `Space` on the focused bubble | Open the note |
+| `Done` | Archive the current note and start a new match |
+| `☰` | Open history, tasks, `.hn` file and language menu |
+| `—` | Collapse back to the bubble |
+| `×` | Quit from the notes view |
+| `←` | Go back to the notes from history, tasks or the `.hn` viewer |
+| `Esc` | Go back to the notes, or collapse the note |
+| Bottom-right grip | Resize with the pointer, or with the arrow keys when focused |
+| `Ctrl+Shift+Space` | Open or close the note globally on X11/XWayland; on native Wayland and Windows while HoryNotes has focus |
+| `Ctrl+Alt+Shift+H` | Toggle the app in the `Alt+Tab` list |
+| Triple-click `HoryNotes` | Same `Alt+Tab` toggle without the shortcut |
+
+# 📦 The `.hn` format
+
+`.hn` is a portable UTF-8 text file with no platform dependency. Exports use `LF` line endings on Linux and `CRLF` on Windows.
+
+- `format: "horynotes.hn"`, `version: 3`.
+- The document stores a compact timeline of edit operations (`t`, `pos`, `remove`, `insert`), plus `initialText`, `finalText`, `startedAt`, `savedAt` and `duration`.
+- The viewer rebuilds the text incrementally during playback and scrubbing.
+- Version 2 snapshot files and the old line-based format still open.
+
+# 🎨 Visual identity
+
+The brand lives in [`assets/`](assets/):
+
+| File | Use |
+| --- | --- |
+| [`HoryNotes-Lockup.svg`](assets/HoryNotes-Lockup.svg) | Mark + `HORY NOTES` wordmark (1244×394) |
+| [`HoryNotes-Logo.svg`](assets/HoryNotes-Logo.svg) | Mark only: hexagon + star (356×394) |
+| [`HoryNotes-Wordmark.svg`](assets/HoryNotes-Wordmark.svg) | `HORY NOTES` text only (850×326) |
+| [`HoryNotes-Icon.svg`](assets/HoryNotes-Icon.svg) | Square icon (434×434) for avatars |
+| [`HoryNotes-Icon.ico`](assets/HoryNotes-Icon.ico) | 256×256 icon for Windows shortcuts |
+| [`HoryNotes-Identity-Preview.png`](assets/HoryNotes-Identity-Preview.png) | Preview of the four variations |
+
+Hexagon, star and wordmark use khaki `#A99A7A`, in the same visual family as HoryTools. Transparent 2400 px PNG exports accompany the mark, lockup and wordmark; `HoryNotes-Icon-512.png` is the 512 px square version.
+
+To regenerate the assets: `python3 assets/generate-horynotes-logo.py`. The generator reuses the HoryTools logo generator module so the hexagon and `HORY` match HoryTools byte for byte — it expects that folder at `../assets/` relative to `HoryTools/`. The SVGs are committed; the generator is only needed when something changes.
+
+# 🛠️ Development
+
+Run a quick startup check without keeping the window open:
+
+```bash
+python3 horyhours_notes.py --smoke-test
+```
+
+Useful environment variables:
+
+| Variable | Effect |
+| --- | --- |
+| `HORYHOURS_REDUCED_MOTION=1` | Skip the expand, collapse and view-resize animations |
+| `HORYHOURS_NATIVE_WAYLAND=1` | Keep Qt's native Wayland backend instead of XWayland |
+
+The whole app is a single file, `horyhours_notes.py`. UI strings and the three task-guide catalogs live near the top of that file, in `_UI_STRINGS` and `TASK_TEXT`.
+
+# 📄 License
+
+This project is licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file for details.
