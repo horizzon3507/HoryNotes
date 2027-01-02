@@ -44,7 +44,7 @@ XDG_CONFIG_HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1280x900x24" \
 - The window is frameless and uses custom drag and resize surfaces. Keep the collapsed window at 52×52; do not let the stacked layout resize the top-level window.
 - Motion must stay gated by `_reduced_motion_requested()`.
 - README changes must be mirrored in all three language files.
-- In Portuguese copy, use “Boas-vindas” instead of “Bem-vindo”.
+- In Portuguese copy, always use “Boas-vindas”, never the masculine greeting.
 
 ## Release
 
