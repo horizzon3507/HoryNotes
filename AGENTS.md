@@ -10,7 +10,7 @@ HoryNotes is a single-file PyQt6 floating quick note for Linux and Windows. It k
 | `assets/` | Brand SVGs, PNG/ICO exports and `generate-horynotes-logo.py` |
 | `install.sh`, `install.ps1` | Linux and Windows installers |
 | `run.sh`, `run.bat` | Development launchers (Linux only / Windows only) |
-| `README.md`, `README.pt-BR.md`, `README.es.md` | Docs; English is the default with a language switcher |
+| `README.md`, `README.en.md`, `README.es.md` | Docs; Portuguese is the default with a language switcher |
 | `CHANGELOG.md` | Release notes, Hory versioning |
 | `LICENSE` | Apache License 2.0, copyright `horyworks` |
 
