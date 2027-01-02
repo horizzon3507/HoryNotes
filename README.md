@@ -134,7 +134,7 @@ HORYHOURS_NATIVE_WAYLAND=1 ./run.sh
 ## <b>🌍 Idiomas:</b>
 - Inglês, português e espanhol são de primeira classe: rótulos da janela, menus, diálogos, dicas, nomes de acessibilidade, guias de tarefas e formatos de data.
 - Escolha o idioma em `☰ → Idioma`. A escolha é salva e aplicada na hora, sem reiniciar.
-- Na primeira execução o HoryNotes usa o idioma do sistema quando é inglês, português ou espanhol, e cai para o inglês.
+- Na primeira execução o HoryNotes abre em português (pt-BR). A escolha fica salva e pode ser trocada a qualquer momento.
 
 ## <b>🪟 Um menu só:</b>
 - O `☰` reúne `Histórico de partidas`, `Tarefas`, `Abrir .hn...` e o submenu `Idioma`.

@@ -134,7 +134,7 @@ HORYHOURS_NATIVE_WAYLAND=1 ./run.sh
 ## <b>🌍 Languages:</b>
 - English, Portuguese and Spanish are first-class: window labels, menus, dialogs, tooltips, accessibility names, task guides and date formats.
 - Pick a language in `☰ → Language`. The choice is saved and applies immediately, without restarting.
-- On first launch HoryNotes uses the system language when it is English, Portuguese or Spanish, and falls back to English.
+- On first launch HoryNotes opens in Portuguese (pt-BR). The choice is saved and can be changed at any time.
 
 ## <b>🪟 One menu:</b>
 - `☰` holds `Match history`, `Tasks`, `Open .hn...` and the `Language` submenu.

@@ -37,7 +37,7 @@ XDG_CONFIG_HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1280x900x24" \
 ## Conventions
 
 - Keep the app in one file. The installers copy only `horyhours_notes.py`, `requirements.txt`, `assets/` and `README.md`; a new module needs installer updates.
-- i18n is first-class for `en`, `pt` and `es`. Never hardcode interface text: add keys to `_UI_STRINGS` and call `_t(key, ...)`. Task-guide text goes through `_localize_task_text` and `TASK_TEXT`. The language lives in QSettings (`language`), defaults to the system locale with English fallback, and switches live from `☰ → Language`.
+- i18n is first-class for `en`, `pt` and `es`. Never hardcode interface text: add keys to `_UI_STRINGS` and call `_t(key, ...)`. Task-guide text goes through `_localize_task_text` and `TASK_TEXT`. The language lives in QSettings (`language`), defaults to Portuguese (`pt`), and switches live from `☰ → Language`.
 - Keep dates and export names localized through `_format_saved_at`, `_t("export_basename")` and the export strings.
 - QSettings uses organization `HoryHours` and app `HoryHours Notes`. Do not rename them; existing notes and history live there.
 - Styling is the `APP_STYLE` QSS block. Brand khaki is `#A99A7A`. Keep text at 4.5:1, control borders and focus indicators at 3:1, interactive targets at least 24×24 px, accessible names on icon-only controls, and a keyboard path for every pointer interaction.

@@ -37,7 +37,7 @@ Stable releases carry no channel suffix; pre-release builds use `-alpha` or `-be
 
 Three-language interface, one menu for history, tasks and language, and an interface review pass with keyboard and contrast fixes. This version was made for Desktop as a stable release on 01/01/2027 (0.6).
 
-- Added first-class English, Portuguese and Spanish support for the interface, dialogs, tooltips, accessibility names, task guides and date formats. The language is chosen in `☰ → Language`, saved locally, applied without restarting, and defaults to the system language with English as fallback.
+- Added first-class English, Portuguese and Spanish support for the interface, dialogs, tooltips, accessibility names, task guides and date formats. The language is chosen in `☰ → Language`, saved locally, applied without restarting, and defaults to Portuguese (pt-BR).
 - Translated all five task guides (The Skeld, MIRA HQ, Polus, The Airship and The Fungle), including rooms, categories and visual-task hints.
 - Merged the separate history and tasks buttons and the `⋯` overflow into a single `☰` menu with Match history, Tasks, Open `.hn...` and Language.
 - Applied the interface review: the bubble and the resize handle are keyboard operable (Enter/Space to open, arrow keys to resize), the collapsed window stays 52×52 instead of growing to the stacked layout size, history actions wrap into two rows, and the header adapts at narrow widths.
@@ -45,7 +45,7 @@ Three-language interface, one menu for history, tasks and language, and an inter
 - Raised control borders, placeholder text and the bubble outline to WCAG AA non-text contrast and replaced the placeholder instruction with a localized example.
 - Error dialogs now name a recovery step, the remove confirmation uses verb-plus-object buttons, and the `.hn` time label uses tabular figures.
 - Reduced motion now also follows GNOME's animation setting.
-- Rewrote the README in English with Portuguese and Spanish translations and a language switcher, and added the Apache 2.0 license.
+- Rewrote the README with Portuguese (pt-BR) as the default, English and Spanish translations, a language switcher, and added the Apache 2.0 license.
 - Registered the Desktop application version as `0.6`.
 
 ## 0.5 · 31/12/2026

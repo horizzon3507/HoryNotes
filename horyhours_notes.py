@@ -21,7 +21,6 @@ from PyQt6.QtCore import (
     QRect,
     QRectF,
     QEasingCurve,
-    QLocale,
     QPropertyAnimation,
     QSize,
     Qt,
@@ -211,8 +210,8 @@ TASKS_BY_MAP = {
 }
 
 
-APP_LANGUAGES = ("en", "pt", "es")
-DEFAULT_LANGUAGE = "en"
+APP_LANGUAGES = ("pt", "en", "es")
+DEFAULT_LANGUAGE = "pt"
 LANGUAGE_SETTING = "language"
 LANGUAGE_NAMES = {"en": "English", "pt": "Português", "es": "Español"}
 
@@ -531,7 +530,7 @@ TASK_TEXT_ES = {
 
 TASK_TEXT = {"en": TASK_TEXT_EN, "es": TASK_TEXT_ES}
 
-_LANGUAGE = "pt"
+_LANGUAGE = DEFAULT_LANGUAGE
 
 
 def _normalize_language(code: Optional[str]) -> str:
@@ -541,15 +540,11 @@ def _normalize_language(code: Optional[str]) -> str:
     return base if base in APP_LANGUAGES else ""
 
 
-def _system_language() -> str:
-    return _normalize_language(QLocale.system().name()) or DEFAULT_LANGUAGE
-
-
 def _load_language(settings: QSettings) -> str:
     saved = settings.value(LANGUAGE_SETTING)
     return (
         _normalize_language(saved if isinstance(saved, str) else "")
-        or _system_language()
+        or DEFAULT_LANGUAGE
     )
 
 
