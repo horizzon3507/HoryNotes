@@ -2,7 +2,7 @@
   <img width="180" alt="Ícone do HoryNotes" src="assets/HoryNotes-Icon-512.png" />
 </p>
 
-<h1 align="center">Bem-vindo ao HoryNotes!</h1>
+<h1 align="center">Boas-vindas ao HoryNotes!</h1>
 <br>
 
 <p align="center">
